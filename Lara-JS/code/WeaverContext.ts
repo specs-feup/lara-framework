@@ -9,6 +9,7 @@ import {
   createExecutionContext,
   enterExecutionContext,
   runWithExecutionContext,
+  setDefaultExecutionContext,
   type LaraExecutionContext,
 } from "../api/lara/util/ExecutionContext.ts";
 import IdGenerator, {
@@ -83,6 +84,13 @@ export class WeaverContext {
 const activeContext = new AsyncLocalStorage<WeaverContext>();
 let defaultContext: WeaverContext | undefined;
 
+type CompatibilityGlobal = {
+  javaWeaver: JavaClasses.WeaverEngine;
+};
+
+let compatibilityFallback: CompatibilityGlobal | undefined;
+let compatibilityGlobalInstalled = false;
+
 let javaEnvironmentPromise: Promise<void> | undefined;
 let javaEnvironmentJars: string[] = [];
 
@@ -101,10 +109,8 @@ export function setDefaultWeaverContext(
   context: WeaverContext | undefined,
 ): void {
   defaultContext = context;
-
-  if (context !== undefined) {
-    setCompatibilityGlobal(context);
-  }
+  setDefaultExecutionContext(context?.execution);
+  setCompatibilityGlobal(context);
 }
 
 export function runWithWeaverContext<T>(
@@ -121,12 +127,44 @@ export function enterWeaverContext(context: WeaverContext): void {
   enterExecutionContext(context.execution);
 }
 
-function setCompatibilityGlobal(context: WeaverContext): void {
-  // Kept for consumers that used the old internal escape hatch. All Lara
-  // code in this repository resolves the context through AsyncLocalStorage.
-  (globalThis as { __hidden?: { javaWeaver: JavaClasses.WeaverEngine } }).__hidden = {
-    javaWeaver: context.javaWeaver,
+function setCompatibilityGlobal(context: WeaverContext | undefined): void {
+  // Kept for consumers that used the old internal escape hatch. Resolve reads
+  // through the same context as the public static API, so old consumers do not
+  // accidentally observe the last-created Weaver during interleaved runs.
+  compatibilityFallback =
+    context === undefined ? undefined : { javaWeaver: context.javaWeaver };
+
+  if (compatibilityGlobalInstalled) {
+    return;
+  }
+
+  const globalObject = globalThis as typeof globalThis & {
+    __hidden?: CompatibilityGlobal;
   };
+  const existingDescriptor = Object.getOwnPropertyDescriptor(
+    globalObject,
+    "__hidden",
+  );
+
+  if (existingDescriptor?.configurable === false) {
+    globalObject.__hidden = compatibilityFallback;
+    return;
+  }
+
+  Object.defineProperty(globalObject, "__hidden", {
+    configurable: true,
+    enumerable: existingDescriptor?.enumerable ?? false,
+    get(): CompatibilityGlobal | undefined {
+      const currentContext = activeContext.getStore() ?? defaultContext;
+      return currentContext === undefined
+        ? compatibilityFallback
+        : { javaWeaver: currentContext.javaWeaver };
+    },
+    set(value: CompatibilityGlobal | undefined): void {
+      compatibilityFallback = value;
+    },
+  });
+  compatibilityGlobalInstalled = true;
 }
 
 export async function createWeaverContext(
@@ -283,5 +321,5 @@ function findJarFiles(sourceDir: string): string[] {
  * context. This is mainly useful for test-process teardown.
  */
 export function resetDefaultExecutionState(): void {
-  IdGenerator.idCounter.clear();
+  IdGenerator.reset();
 }

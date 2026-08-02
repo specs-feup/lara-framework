@@ -11,15 +11,28 @@ import type { IdGeneratorClass } from "./IdGenerator.ts";
 export interface LaraExecutionContext {
   readonly idGenerator: IdGeneratorClass;
   readonly messagesSet: Set<string>;
+  customPlatform?: string;
+  defaultPrintToConsole?: boolean;
   // oxlint-disable-next-line typescript/no-explicit-any
   scriptOutput: Record<string, any>;
   output?: string[];
 }
 
 const executionContext = new AsyncLocalStorage<LaraExecutionContext>();
+let defaultExecutionContext: LaraExecutionContext | undefined;
 
 export function getExecutionContext(): LaraExecutionContext | undefined {
-  return executionContext.getStore();
+  return executionContext.getStore() ?? defaultExecutionContext;
+}
+
+/**
+ * Sets the context used by the compatibility APIs when no async context has
+ * been entered. The normal Weaver launcher uses this for its default session.
+ */
+export function setDefaultExecutionContext(
+  context: LaraExecutionContext | undefined,
+): void {
+  defaultExecutionContext = context;
 }
 
 export function createExecutionContext(

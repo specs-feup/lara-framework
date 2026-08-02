@@ -3,6 +3,7 @@ import Platforms from "./Platforms.ts";
 import { info } from "./core/LaraCore.ts";
 import JavaTypes, { type JavaClasses } from "./util/JavaTypes.ts";
 import TimeUnits, { TimerUnit } from "./util/TimeUnits.ts";
+import { getExecutionContext } from "./util/ExecutionContext.ts";
 
 export default class System {
   static getExecutableFile(
@@ -60,7 +61,24 @@ export default class System {
   /**
    * Controls whether by default, if the execution of commands should print the output to the console
    **/
-  static defaultPrintToConsole: boolean = true;
+  private static compatibilityDefaultPrintToConsole = true;
+
+  static get defaultPrintToConsole(): boolean {
+    const context = getExecutionContext();
+    return context === undefined
+      ? System.compatibilityDefaultPrintToConsole
+      : context.defaultPrintToConsole ?? true;
+  }
+
+  static set defaultPrintToConsole(value: boolean) {
+    const context = getExecutionContext();
+    if (context === undefined) {
+      System.compatibilityDefaultPrintToConsole = value;
+      return;
+    }
+
+    context.defaultPrintToConsole = value;
+  }
 
   /**
    * @returns Can be undefined, null or the name of a file. If undefined, prints the output to the console; if null, does not print the output to the console; otherwise should be a string with the name of the file where the output will be written (in this case, no output is printed in the console).

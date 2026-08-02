@@ -1,18 +1,16 @@
 import { getExecutionContext } from "./ExecutionContext.ts";
 
 export class IdGeneratorClass {
-  idCounter = new Map<string, number>();
+  readonly idCounter = new Map<string, number>();
 
-  next(key = "") {
-    const currentId = this.idCounter.get(key);
+  next(key = ""): string {
+    const nextId = this.idCounter.get(key) ?? 0;
+    this.idCounter.set(key, nextId + 1);
+    return `${key}${nextId}`;
+  }
 
-    if (currentId !== undefined) {
-      this.idCounter.set(key, currentId + 1);
-    } else {
-      this.idCounter.set(key, 0);
-    }
-
-    return `${key}${this.idCounter.get(key) ?? ""}`;
+  reset(): void {
+    this.idCounter.clear();
   }
 }
 
@@ -34,6 +32,10 @@ class ContextualIdGenerator {
 
   next(key = "") {
     return this.current.next(key);
+  }
+
+  reset(): void {
+    this.current.reset();
   }
 }
 

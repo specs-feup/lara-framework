@@ -1,4 +1,9 @@
 import IdGenerator, { IdGeneratorClass } from "./IdGenerator.ts";
+import {
+  createExecutionContext,
+  runWithExecutionContext,
+} from "./ExecutionContext.ts";
+import { getCurrentWeaverContext } from "../../../code/WeaverContext.ts";
 
 describe("IdGenerator", () => {
   afterEach(() => {
@@ -11,6 +16,37 @@ describe("IdGenerator", () => {
       const id2 = IdGenerator.next("test");
       expect(id1).toBe("test0");
       expect(id2).toBe("test1");
+    });
+
+    it("binds the compatibility facade to the default Weaver context", () => {
+      const weaverContext = getCurrentWeaverContext();
+
+      expect(IdGenerator.idCounter).toBe(
+        weaverContext.execution.idGenerator.idCounter,
+      );
+    });
+
+    it("keeps the compatibility facade isolated across interleaved contexts", async () => {
+      const contexts = [
+        createExecutionContext(new IdGeneratorClass()),
+        createExecutionContext(new IdGeneratorClass()),
+      ];
+
+      const results = await Promise.all(
+        contexts.map((context) =>
+          runWithExecutionContext(context, async () => {
+            const ids = [IdGenerator.next("parallel")];
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            ids.push(IdGenerator.next("parallel"));
+            return ids;
+          }),
+        ),
+      );
+
+      expect(results).toEqual([
+        ["parallel0", "parallel1"],
+        ["parallel0", "parallel1"],
+      ]);
     });
   });
 
