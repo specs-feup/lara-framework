@@ -1,4 +1,5 @@
 import Weaver from "./Weaver.ts";
+import { getExecutionContext } from "../lara/util/ExecutionContext.ts";
 
 /**
  * Utility methods related to execution of scripts in a LARA environment.
@@ -6,15 +7,22 @@ import Weaver from "./Weaver.ts";
  * @deprecated Nothing uses this
  */
 export default class Script {
-  static #scriptOutput: Record<string, any> = {};
+  // oxlint-disable-next-line typescript/no-explicit-any
+  private static defaultScriptOutput: Record<string, any> = {};
 
   /**
    * Sets the output of the script, which will be written to disk when using the flag -r
    *
    * @param value - the output of this script
    */
+  // oxlint-disable-next-line typescript/no-explicit-any
   static setOutput(value: Record<string, any>) {
-    Script.#scriptOutput = value;
+    const context = getExecutionContext();
+    if (context === undefined) {
+      Script.defaultScriptOutput = value;
+    } else {
+      context.scriptOutput = value;
+    }
   }
 
   /**
@@ -22,8 +30,9 @@ export default class Script {
    *
    * @returns The value set by Script.setOutput()
    */
+  // oxlint-disable-next-line typescript/no-explicit-any
   static getOutput(): Record<string, any> {
-    return Script.#scriptOutput;
+    return getExecutionContext()?.scriptOutput ?? Script.defaultScriptOutput;
   }
 
   /**
@@ -31,6 +40,7 @@ export default class Script {
    *
    * @returns An object with the input arguments passed by command line
    */
+  // oxlint-disable-next-line typescript/no-explicit-any
   static getInput(): any {
     return Weaver.laraArgs;
   }

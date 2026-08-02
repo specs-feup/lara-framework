@@ -1,5 +1,5 @@
-import JavaTypes from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
 import Weaver from "@specs-feup/lara/api/weaver/Weaver.ts";
+import { aroundEach } from "vitest";
 
 /**
  * Registers the source code that will be used by the weaver for the purpose of this test suite.
@@ -16,26 +16,15 @@ export function registerSourceCode(code: string): void {
  * @param codes - Record that maps file names to the corresponding source code.
  */
 export function registerSourceCodes(codes: Record<string, string>): void {
-  beforeEach(() => {
-    const javaWeaver = Weaver.getWeaverEngine();
-    const javaDatastore = javaWeaver.getData().get();
-
-    javaWeaver.run(Object.keys(codes), Object.values(codes), javaDatastore);
-  });
-
-  afterEach(() => {
-    Weaver.getWeaverEngine().end();
-  });
-
-  afterAll(() => {
-    const javaWeaver = Weaver.getWeaverEngine();
-    const javaDatastore = javaWeaver.getData().get();
-
-    javaDatastore.set(
-      JavaTypes.LaraiKeys.WORKSPACE_FOLDER,
-      JavaTypes.FileList.newInstance(),
-    );
-
-    javaWeaver.run(javaDatastore);
+  aroundEach(async (runTest) => {
+    const context = await Weaver.createContext();
+    await Weaver.runWithContext(context, async () => {
+      try {
+        context.runSources(Object.keys(codes), Object.values(codes));
+        await runTest();
+      } finally {
+        context.shutdown();
+      }
+    });
   });
 }

@@ -1,13 +1,18 @@
 import fs from "fs";
 import path from "path";
 import EventEmitter from "events";
-import java from "java";
 import Debug from "debug";
 import { fileURLToPath, pathToFileURL } from "url";
 import { isJavaError } from "./JavaError.ts";
 import { isValidFileExtension } from "./FileExtensions.ts";
 import type WeaverMessageFromLauncher from "./WeaverMessageFromLauncher.ts";
-import assert from "assert";
+import {
+  createWeaverContext,
+  getCurrentWeaverContext,
+  setDefaultWeaverContext,
+  setupJavaEnvironment,
+} from "./WeaverContext.ts";
+import type { JavaClasses } from "../api/lara/util/JavaTypes.ts";
 
 let directExecution = false;
 
@@ -17,157 +22,38 @@ if (fileURLToPath(import.meta.url) === process.argv[1]) {
   directExecution = false;
 }
 
-java.asyncOptions = {
-  asyncSuffix: "Async",
-  syncSuffix: "",
-  promiseSuffix: "P"
-};
-
 export class Weaver {
-  private static debug: Debug.Debugger;
-  // oxlint-disable-next-line typescript/no-explicit-any
-  private static datastore: any;
-  // oxlint-disable-next-line typescript/no-explicit-any
-  private static javaWeaver: any;
-
-  static getDatastore(): any {
-    return Weaver.datastore;
+  static getDatastore(): JavaClasses.DataStore {
+    return getCurrentWeaverContext().datastore;
   }
 
-  static async setupJavaEnvironment(sourceDir: string) {
-    const files = fs.readdirSync(sourceDir, { recursive: true });
-
-    for (const file of files) {
-      if (typeof file === "string") {
-        if (file.endsWith(".jar")) {
-          java.classpath.push(path.join(sourceDir, file));
-        }
-      } else {
-        // TODO: review this Buffer thing and why it exists.
-        throw new Error(
-          `Returned a Buffer instead of a string for path: ${file.toString()}.`
-        );
-      }
-    }
-
-    await java.ensureJvm();
+  static async setupJavaEnvironment(sourceDir: string): Promise<void> {
+    await setupJavaEnvironment(sourceDir);
   }
 
   static async setupWeaver(
     args: WeaverMessageFromLauncher["args"],
-    config: WeaverMessageFromLauncher["config"]
-  ) {
-    // Create debug instance
-    Weaver.debug = Debug(`Weaver:${config.weaverPrettyName}`);
-    Weaver.debug("Initiating weaver setup.");
+    config: WeaverMessageFromLauncher["config"],
+  ): Promise<void> {
+    const debug = Debug(`Weaver:${config.weaverPrettyName}`);
+    debug("Initiating weaver setup.");
+    debug(`${config.weaverPrettyName} execution arguments: %O`, args);
 
-    await this.setupJavaEnvironment(config.jarPath);
-
-    Weaver.debug(`${config.weaverPrettyName} execution arguments: %O`, args);
-
-    const javaWeaverClassName = RegExp(/(?<=\.)\w+$/).exec(
-      config.javaWeaverQualifiedName
-    )?.[0];
-
-    if (javaWeaverClassName === undefined || javaWeaverClassName === null) {
-      throw new Error("Invalid weaver class name.");
-    }
-
-    // Run this before any other Java code, to have properly formatted prints
-    const JavaSpecsSystem = java.import("pt.up.fe.specs.util.SpecsSystem");
-    JavaSpecsSystem.programStandardInit();
-
-    /* oxlint-disable */
-    // This code is intentionally ignored by the linter
-    const JavaArrayList = java.import("java.util.ArrayList");
-    const JavaFile = java.import("java.io.File");
-    const JavaFileList = java.import(
-      "org.lara.interpreter.joptions.keys.FileList"
-    );
-    const JavaLaraI = java.import("larai.LaraI");
-    const JavaLaraIDataStore = java.import(
-      "org.lara.interpreter.joptions.config.interpreter.LaraIDataStore"
-    );
-    const LaraiKeys = java.import(
-      "org.lara.interpreter.joptions.config.interpreter.LaraiKeys"
-    );
-
-    const JavaWeaverClass = java.import(config.javaWeaverQualifiedName);
-
-    const javaWeaver = new JavaWeaverClass();
-
-    const isClassicCli =
-      args.configClassic !== undefined && args.configClassic !== null;
-
-    let datastore;
-    if (isClassicCli) {
-      try {
-        assert(args.configClassic instanceof Array);
-
-        datastore = JavaLaraI.convertArgsToDataStore(
-          args.configClassic,
-          javaWeaver
-        ).get();
-
-        // Arguments parser has shown help, exit
-        if (datastore.get(LaraiKeys.SHOW_HELP)) {
-          process.exit(0);
-        }
-
-        args.scriptFile = datastore.get(LaraiKeys.LARA_FILE).toString();
-      } catch (error) {
-        throw new Error(
-          "Failed to parse 'Classic' weaver arguments:\n" + error
-        );
-      }
-    } else {
-      const JavaDataStore = java.import(
-        "org.suikasoft.jOptions.Interfaces.DataStore"
-      );
-
-      const storeDefinition = JavaLaraI.buildStoreDefinition(javaWeaver);
-
-      datastore = await new JavaDataStore.newInstanceP(storeDefinition);
-
-      const fileList = new JavaArrayList();
-      //const [command, clangArgs, env] = await Sandbox.splitCommandArgsEnv(args._[1]);
-      const clangArgs = args._.slice(1);
-      clangArgs.forEach((arg: string | number) => {
-        fileList.add(new JavaFile(arg));
-      });
-
-      datastore.set(LaraiKeys.LARA_FILE, new JavaFile("placeholderFileName"));
-      datastore.set(
-        LaraiKeys.WORKSPACE_FOLDER,
-        JavaFileList.newInstance(fileList)
-      );
-    }
-
-    // Needed only for side-effects over the datastore
-    new JavaLaraIDataStore(null, datastore, javaWeaver); // nosonar typescript:S1848
-    javaWeaver.setData(datastore);
-
-    Weaver.javaWeaver = javaWeaver;
-    Weaver.datastore = datastore;
-
-    (globalThis as any).__hidden = {javaWeaver: Weaver.javaWeaver};
-
-    for (const file of config.importForSideEffects ?? []) {
-      await import(file);
-    }
-    /* oxlint-enable */
+    const context = await createWeaverContext(config, args);
+    setDefaultWeaverContext(context);
   }
 
   static start() {
-    Weaver.javaWeaver.run(Weaver.datastore);
+    getCurrentWeaverContext().start();
   }
 
   static async executeScript(
     args: WeaverMessageFromLauncher["args"],
-    config: WeaverMessageFromLauncher["config"]
+    config: WeaverMessageFromLauncher["config"],
   ): Promise<boolean> {
+    const debug = Debug(`Weaver:${config.weaverPrettyName}`);
     if (args.scriptFile == undefined) {
-      Weaver.debug("No script file provided.");
+      debug("No script file provided.");
     }
 
     if (typeof args.scriptFile !== "string") {
@@ -181,7 +67,7 @@ export class Weaver {
 
     const scriptFile = args.scriptFile;
 
-    Weaver.debug("Executing user script...");
+    debug("Executing user script...");
     if (
       fs.existsSync(scriptFile) &&
       isValidFileExtension(path.extname(scriptFile))
@@ -192,7 +78,7 @@ export class Weaver {
       let success = true;
       await import(pathToFileURL(path.resolve(scriptFile)).toString())
         .then(() => {
-          Weaver.debug("Execution completed successfully.");
+          debug("Execution completed successfully.");
         })
         .catch((error: unknown) => {
           success = false;
@@ -206,7 +92,7 @@ export class Weaver {
           } else {
             console.error("UNKNOWN ERROR: Execute in debug mode to see more.");
           }
-          Weaver.debug(error);
+          debug(error);
         });
       return success;
     } else {
@@ -215,8 +101,7 @@ export class Weaver {
   }
 
   static shutdown() {
-    Weaver.debug("Exiting...");
-    Weaver.javaWeaver.end();
+    getCurrentWeaverContext().shutdown();
   }
 }
 
@@ -278,7 +163,7 @@ waitForMessage(eventEmitter)
       const success = await Weaver.executeScript(
         messageFromParent.args,
         messageFromParent.config
-      ).catch((error: unknown) => {
+      ).catch((_error: unknown) => {
         return false;
       });
 

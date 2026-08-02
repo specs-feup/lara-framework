@@ -15,30 +15,28 @@ describe("IdGenerator", () => {
   });
 
   describe("IdGeneratorClass", () => {
-    let idGenerator: IdGeneratorClass;
-
-    beforeEach(() => {
-      idGenerator = new IdGeneratorClass();
-    });
-
     it("should generate a unique id without a key", () => {
+      const idGenerator = new IdGeneratorClass();
       const id1 = idGenerator.next();
       const id2 = idGenerator.next();
       expect(id1).not.toEqual(id2);
     });
 
     it("should generate a unique id with a key", () => {
+      const idGenerator = new IdGeneratorClass();
       const id1 = idGenerator.next("test");
       const id2 = idGenerator.next("test");
       expect(id1).not.toEqual(id2);
     });
 
     it("should generate ids with the correct key", () => {
+      const idGenerator = new IdGeneratorClass();
       const id = idGenerator.next("test");
       expect(id.startsWith("test")).toBe(true);
     });
 
     it("should generate ids with the correct sequence", () => {
+      const idGenerator = new IdGeneratorClass();
       const id1 = idGenerator.next("test");
       const id2 = idGenerator.next("test");
       expect(id1).toBe("test0");

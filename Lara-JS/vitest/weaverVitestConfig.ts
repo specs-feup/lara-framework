@@ -28,9 +28,15 @@ export function createWeaverVitestConfig(weaver: WeaverConfiguration) {
       },
       fileParallelism: false,
       globals: true,
+      hookTimeout: 60_000,
       isolate: false,
       maxWorkers: 1,
       pool: "forks",
+      sequence: {
+        concurrent: true,
+      },
+      maxConcurrency: 2,
+      testTimeout: 60_000,
     },
   });
 }

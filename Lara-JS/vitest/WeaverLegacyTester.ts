@@ -1,7 +1,7 @@
-import { vi } from "vitest";
 import JavaTypes, {
   type JavaClasses,
 } from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
+import { getExecutionContext } from "@specs-feup/lara/api/lara/util/ExecutionContext.ts";
 import Weaver from "@specs-feup/lara/api/weaver/Weaver.ts";
 import fs from "fs";
 import path from "path";
@@ -10,17 +10,23 @@ import util from "util";
 
 let legacyScriptRun = 0;
 
-afterAll(() => {
-  const javaWeaver = Weaver.getWeaverEngine();
-  const javaDatastore = javaWeaver.getData().get();
+const originalConsoleLog = console.log.bind(console) as (
+  ...args: unknown[]
+) => void;
 
-  javaDatastore.set(
-    JavaTypes.LaraiKeys.WORKSPACE_FOLDER,
-    JavaTypes.FileList.newInstance(),
-  );
+console.log = ((...args: unknown[]) => {
+  const output = getExecutionContext()?.output;
+  if (output === undefined) {
+    originalConsoleLog(...args);
+    return;
+  }
 
-  javaWeaver.run(javaDatastore);
-});
+  const [data, ...formatArguments] = args;
+  if (data) {
+    output.push(util.format(data, ...formatArguments));
+  }
+  output.push("\n");
+}) as typeof console.log;
 
 export class WeaverLegacyTester {
   protected readonly WORK_FOLDER: string = "weaver_test_output";
@@ -28,9 +34,9 @@ export class WeaverLegacyTester {
   private readonly basePackage: string;
 
   /**
-   * Stores the original values of the datastore settings that were modified by the test
+   * Stores the datastore settings that should be applied to each isolated run.
    */
-  private readonly modifiedDatastoreSettings: Map<string, unknown> = new Map();
+  private readonly datastoreSettings: Map<unknown, unknown> = new Map();
   /**
    * Whether to check the syntax of the woven code. Default is true.
    * TODO: This should be handled on the LARA level, but it is currently a Clava-specific setting.
@@ -59,14 +65,8 @@ export class WeaverLegacyTester {
     return this;
   }
 
-  public set(key: string, value: unknown = true) {
-    const datastore = Weaver.getWeaverEngine().getData().get();
-    const currentValue = datastore.get(key);
-
-    if (value !== currentValue) {
-      this.modifiedDatastoreSettings.set(key, currentValue);
-      datastore.set(key, value);
-    }
+  public set(key: unknown, value: unknown = true) {
+    this.datastoreSettings.set(key, value);
 
     return this;
   }
@@ -130,54 +130,47 @@ export class WeaverLegacyTester {
       return;
     }
 
-    let out = "";
-    const log = vi.spyOn(global.console, "log");
-    log.mockImplementation((data, ...args: unknown[]) => {
-      if (data) {
-        out += util.format(data, ...args);
-      }
-      out += "\n";
-    });
+    const context = await Weaver.createContext();
+    const output: string[] = [];
+    context.execution.output = output;
 
     try {
-      const javaFiles: JavaClasses.List<JavaClasses.File> =
-        new JavaTypes.ArrayList();
+      await Weaver.runWithContext(context, async () => {
+        const datastore = context.datastore;
+        this.datastoreSettings.forEach((value, key) => {
+          datastore.set(key, value);
+        });
 
-      for (const codeResource of codeResources) {
-        const javaFile = new JavaTypes.File(
-          this.buildCodeResource(codeResource),
-        );
-        if (!fs.existsSync(javaFile.getAbsolutePath())) {
-          throw new Error(
-            `Code resource '${codeResource}' does not exist at '${javaFile.getAbsolutePath()}'.`,
+        const javaFiles: JavaClasses.List<JavaClasses.File> =
+          new JavaTypes.ArrayList();
+
+        for (const codeResource of codeResources) {
+          const javaFile = new JavaTypes.File(
+            this.buildCodeResource(codeResource),
           );
+          if (!fs.existsSync(javaFile.getAbsolutePath())) {
+            throw new Error(
+              `Code resource '${codeResource}' does not exist at '${javaFile.getAbsolutePath()}'.`,
+            );
+          }
+          javaFiles.add(javaFile);
         }
-        javaFiles.add(javaFile);
-      }
 
-      const javaWeaver = Weaver.getWeaverEngine();
-      const javaDatastore = javaWeaver.getData().get();
+        datastore.set(
+          JavaTypes.LaraiKeys.WORKSPACE_FOLDER,
+          JavaTypes.FileList.newInstance(javaFiles),
+        );
 
-      javaDatastore.set(
-        JavaTypes.LaraiKeys.WORKSPACE_FOLDER,
-        JavaTypes.FileList.newInstance(javaFiles),
-      );
-
-      javaWeaver.run(javaDatastore);
-      const scriptUrl = pathToFileURL(
-        path.join(this.basePackage, laraResource),
-      );
-      scriptUrl.searchParams.set("vitestRun", String(legacyScriptRun++));
-      await import(scriptUrl.href);
-      javaWeaver.end();
-    } finally {
-      log.mockRestore();
-
-      const datastore = Weaver.getWeaverEngine().getData().get();
-      this.modifiedDatastoreSettings.forEach((value, key) => {
-        datastore.set(key, value);
+        context.start();
+        const scriptUrl = pathToFileURL(
+          path.join(this.basePackage, laraResource),
+        );
+        scriptUrl.searchParams.set("vitestRun", String(legacyScriptRun++));
+        await import(scriptUrl.href);
       });
-      this.modifiedDatastoreSettings.clear();
+    } finally {
+      context.shutdown();
+      context.execution.output = undefined;
     }
 
     // Do not check expected output
@@ -195,17 +188,18 @@ export class WeaverLegacyTester {
     expectedResource = path.join(expectedResource, actualResultsFile);
 
     if (!fs.existsSync(expectedResource)) {
+      const actualOutput = output.join("");
       console.info(
         "Could not find resource '" +
           expectedResource +
           "'. Actual output:\n" +
-          out,
+          actualOutput,
       );
 
       throw new Error("Expected outputs not found");
     }
 
-    expect(WeaverLegacyTester.normalize(out)).toEqual(
+    expect(WeaverLegacyTester.normalize(output.join(""))).toEqual(
       WeaverLegacyTester.normalize(
         fs
           .readFileSync(expectedResource, "utf8")

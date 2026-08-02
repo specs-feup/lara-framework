@@ -16,7 +16,7 @@ afterEach(() => {
   fs.rmSync(packageRoot, { force: true, recursive: true });
 });
 
-describe("validateJavaBinaries", () => {
+describe.sequential("validateJavaBinaries", () => {
   it("rejects a missing Java distribution", () => {
     expect(() => validateJavaBinaries()).toThrow("Java distribution is missing");
   });

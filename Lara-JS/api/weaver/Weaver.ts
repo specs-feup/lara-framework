@@ -7,6 +7,14 @@ import JavaInterop from "../lara/JavaInterop.ts";
 import DataStore from "../lara/util/DataStore.ts";
 import JavaTypes, { type JavaClasses } from "../lara/util/JavaTypes.ts";
 import WeaverOptions from "./WeaverOptions.ts";
+import type WeaverMessageFromLauncher from "../../code/WeaverMessageFromLauncher.ts";
+import {
+  createWeaverContext,
+  enterWeaverContext,
+  getCurrentWeaverContext,
+  runWithWeaverContext,
+  type WeaverContext,
+} from "../../code/WeaverContext.ts";
 
 /**
  * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
@@ -33,10 +41,24 @@ export default class Weaver {
    * @returns The Java instance of the current WeaverEngine
    */
   static getWeaverEngine(): JavaClasses.WeaverEngine {
-    return (globalThis as any).__hidden.javaWeaver;
+    return getCurrentWeaverContext().javaWeaver;
   }
 
-  static writeCode(outputFolder: any) {
+  static async createContext(
+    args: WeaverMessageFromLauncher["args"] = { _: [], $0: "" },
+  ): Promise<WeaverContext> {
+    return createWeaverContext(getCurrentWeaverContext().config, args);
+  }
+
+  static enterContext(context: WeaverContext): void {
+    enterWeaverContext(context);
+  }
+
+  static runWithContext<T>(context: WeaverContext, callback: () => T): T {
+    return runWithWeaverContext(context, callback);
+  }
+
+  static writeCode(outputFolder: unknown) {
     if (outputFolder === undefined) {
       console.log("Weaver.writeCode: Output folder not defined");
       return;
@@ -206,6 +228,7 @@ export default class Weaver {
     return results;
   }
 
+  // oxlint-disable-next-line typescript/no-explicit-any
   static get laraArgs(): any {
     const datastore = new DataStore(Weaver.getWeaverEngine().getData().get());
     let jsonString = datastore.get(
