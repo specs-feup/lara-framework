@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -12,6 +13,10 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,6 +62,7 @@ class LaraWeaverEngineTest {
     private TestLaraWeaverEngine weaverEngine;
     private File outputDir;
     private List<File> sources;
+    private FileList currentWorkspaceFiles;
 
     /**
      * Concrete test implementation of LaraWeaverEngine
@@ -64,10 +70,12 @@ class LaraWeaverEngineTest {
     private static class TestLaraWeaverEngine extends LaraWeaverEngine {
         private boolean beginCalled = false;
         private boolean beginResult = true;
+        private List<File> lastSources;
 
         @Override
         protected boolean begin(List<File> sources, File outputDir, DataStore dataStore) {
             beginCalled = true;
+            lastSources = sources;
             return beginResult;
         }
 
@@ -77,6 +85,10 @@ class LaraWeaverEngineTest {
 
         public void setBeginResult(boolean result) {
             this.beginResult = result;
+        }
+
+        public List<File> getLastSources() {
+            return lastSources;
         }
 
         // Implement required abstract methods from WeaverEngine
@@ -129,6 +141,7 @@ class LaraWeaverEngineTest {
 
         // Mock FileList behavior for workspace files
         when(mockWorkspaceFiles.getFiles()).thenReturn(sources);
+        currentWorkspaceFiles = mockWorkspaceFiles;
 
         // Mock FileList behavior for JAR paths (empty list to avoid loading jars in
         // tests)
@@ -136,8 +149,13 @@ class LaraWeaverEngineTest {
 
         // Mock DataStore behavior
         when(mockDataStore.get(LaraiKeys.OUTPUT_FOLDER)).thenReturn(outputDir);
-        when(mockDataStore.get(LaraiKeys.WORKSPACE_FOLDER)).thenReturn(mockWorkspaceFiles);
+        when(mockDataStore.get(LaraiKeys.WORKSPACE_FOLDER)).thenAnswer(ignored -> currentWorkspaceFiles);
         when(mockDataStore.get(LaraiKeys.JAR_PATHS)).thenReturn(mockJarPaths);
+
+        doAnswer(invocation -> {
+            currentWorkspaceFiles = invocation.getArgument(1);
+            return null;
+        }).when(mockDataStore).set(eq(LaraiKeys.WORKSPACE_FOLDER), any(FileList.class));
     }
 
     @Test
@@ -329,6 +347,37 @@ class LaraWeaverEngineTest {
     }
 
     @Test
+    @DisplayName("run(String[], String[], DataStore) should remove its temporary source folder on end")
+    void testRunWithFilenamesAndCodes_CleansTemporaryFolder() {
+        weaverEngine.run(new String[] { "nested/source.cpp" }, new String[] { "int main() {}" }, mockDataStore);
+
+        File temporarySource = weaverEngine.getLastSources().get(0);
+        File temporaryFolder = temporarySource.getParentFile();
+        assertThat(temporarySource).isFile();
+
+        weaverEngine.end();
+
+        assertThat(temporaryFolder).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("run(String[], String[], DataStore) should replace an active temporary source session safely")
+    void testRunWithFilenamesAndCodes_ReplacesActiveSessionSafely() {
+        weaverEngine.run(new String[] { "first.cpp" }, new String[] { "int first;" }, mockDataStore);
+        File firstTemporaryFolder = weaverEngine.getLastSources().get(0).getParentFile();
+
+        weaverEngine.run(new String[] { "second.cpp" }, new String[] { "int second;" }, mockDataStore);
+        File secondSource = weaverEngine.getLastSources().get(0);
+
+        assertThat(firstTemporaryFolder).doesNotExist();
+        assertThat(secondSource).isFile();
+        assertThat(secondSource).hasContent("int second;");
+
+        weaverEngine.end();
+        assertThat(secondSource.getParentFile()).doesNotExist();
+    }
+
+    @Test
     @DisplayName("run(String[], String[], DataStore) should throw exception when arrays have different lengths")
     void testRunWithFilenamesAndCodes_MismatchedArrays() {
         // Given
@@ -397,6 +446,39 @@ class LaraWeaverEngineTest {
         // When/Then - should not throw exception even with null state
         boolean result = weaverEngine.end();
         assertThat(result).isTrue();
+    }
+
+    @Test
+    @DisplayName("end() should be idempotent")
+    void testEnd_IsIdempotent() {
+        weaverEngine.run(mockDataStore);
+
+        assertThat(weaverEngine.end()).isTrue();
+        assertThat(weaverEngine.end()).isTrue();
+    }
+
+    @Test
+    @DisplayName("run and end should serialize when called concurrently on one engine")
+    void testConcurrentLifecycleCalls() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(8);
+        try {
+            var tasks = java.util.stream.IntStream.range(0, 64)
+                    .mapToObj(ignored -> (Callable<Boolean>) () -> {
+                        boolean runResult = weaverEngine.run(mockDataStore);
+                        boolean endResult = weaverEngine.end();
+                        return runResult && endResult;
+                    })
+                    .toList();
+
+            for (var future : executor.invokeAll(tasks)) {
+                assertThat(future.get()).isTrue();
+            }
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(weaverEngine.getLaraWeaverStateTry()).isEmpty();
     }
 
     @Test

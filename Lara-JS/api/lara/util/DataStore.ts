@@ -197,11 +197,16 @@ export default class DataStore {
   }
 
   copy() {
-    // Save this data store to a temporary file, a load it again. Return loaded object
+    // Save this data store to a private temporary file, then load it again.
+    const tempFolder = Io.newRandomFolder();
+    const tempFile = Io.getPath(tempFolder, "datastore-copy.datastore");
 
-    const tempFilename = "_datastore_copy_temp.datastore";
-    this.save(tempFilename);
-    return this.load(tempFilename);
+    try {
+      this.save(tempFile);
+      return this.load(tempFile);
+    } finally {
+      Io.deleteFolder(tempFolder);
+    }
   }
 
   /**

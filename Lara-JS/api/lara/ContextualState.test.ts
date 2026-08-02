@@ -1,5 +1,9 @@
 import Platforms from "./Platforms.ts";
 import System from "./System.ts";
+import { LaraJoinPoint, registerJoinpointMapper } from "../LaraJoinPoint.ts";
+import Weaver, {
+  setUsingLaraCommonLanguage,
+} from "../weaver/Weaver.ts";
 import {
   createExecutionContext,
   runWithExecutionContext,
@@ -49,6 +53,51 @@ describe("contextual Lara state", () => {
           System.defaultPrintToConsole = index === 0;
           await new Promise<void>((resolve) => setImmediate(resolve));
           return System.defaultPrintToConsole;
+        }),
+      ),
+    );
+
+    expect(results).toEqual([true, false]);
+  });
+
+  it("keeps joinpoint mappers isolated across executions", async () => {
+    const contexts = [
+      createExecutionContext(new IdGeneratorClass()),
+      createExecutionContext(new IdGeneratorClass()),
+    ];
+    const names = ["ContextualFirst", "ContextualSecond"];
+
+    const results = await Promise.all(
+      contexts.map((context, index) =>
+        runWithExecutionContext(context, async () => {
+          registerJoinpointMapper({ [names[index]]: LaraJoinPoint });
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          return {
+            own: Weaver.findJoinpointType(names[index]) === LaraJoinPoint,
+            other: Weaver.findJoinpointType(names[1 - index]) === undefined,
+          };
+        }),
+      ),
+    );
+
+    expect(results).toEqual([
+      { own: true, other: true },
+      { own: true, other: true },
+    ]);
+  });
+
+  it("keeps Lara Common Language mode isolated across executions", async () => {
+    const contexts = [
+      createExecutionContext(new IdGeneratorClass()),
+      createExecutionContext(new IdGeneratorClass()),
+    ];
+
+    const results = await Promise.all(
+      contexts.map((context, index) =>
+        runWithExecutionContext(context, async () => {
+          setUsingLaraCommonLanguage(index === 0);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          return context.usingLaraCommonLanguage;
         }),
       ),
     );

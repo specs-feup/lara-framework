@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IdGeneratorClass } from "./IdGenerator.ts";
+import type { JoinpointMapper } from "../../LaraJoinPoint.ts";
 
 /**
  * State that belongs to one logical weaver execution.
@@ -11,6 +12,8 @@ import type { IdGeneratorClass } from "./IdGenerator.ts";
 export interface LaraExecutionContext {
   readonly idGenerator: IdGeneratorClass;
   readonly messagesSet: Set<string>;
+  joinpointMappers?: JoinpointMapper[];
+  usingLaraCommonLanguage: boolean;
   customPlatform?: string;
   defaultPrintToConsole?: boolean;
   // oxlint-disable-next-line typescript/no-explicit-any
@@ -41,6 +44,7 @@ export function createExecutionContext(
   return {
     idGenerator,
     messagesSet: new Set<string>(),
+    usingLaraCommonLanguage: false,
     scriptOutput: {},
   };
 }

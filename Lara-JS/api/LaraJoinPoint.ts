@@ -5,6 +5,7 @@
 /* oxlint-disable typescript/no-explicit-any */
 
 import JavaTypes from "./lara/util/JavaTypes.ts";
+import { getExecutionContext } from "./lara/util/ExecutionContext.ts";
 
 /**
  * Type for type equality assertion. If T is equal to U, return Y, otherwise return N.
@@ -147,23 +148,38 @@ export interface JoinpointMapper {
 
 const JoinpointMappers: JoinpointMapper[] = [];
 
+function getCurrentJoinpointMappers(): JoinpointMapper[] {
+  const executionContext = getExecutionContext();
+  if (executionContext === undefined) {
+    return JoinpointMappers;
+  }
+
+  executionContext.joinpointMappers ??= [...JoinpointMappers];
+  return executionContext.joinpointMappers;
+}
+
 /**
  * How to wrap instances of each Java class seen by wrapJoinPoint, keyed by the
  * JS prototype node-java creates per Java class. Cleared when the mappers change.
  */
-const javaClassWrappers = new Map<object, (javaObj: any) => any>();
+const wrapperCaches = new WeakMap<
+  JoinpointMapper[],
+  Map<object, (javaObj: any) => any>
+>();
 
 function addJoinpointMapper(mapper: JoinpointMapper): void {
-  JoinpointMappers.push(mapper);
-  javaClassWrappers.clear();
+  const mappers = getCurrentJoinpointMappers();
+  mappers.push(mapper);
+  wrapperCaches.delete(mappers);
 }
 
 /**
  * This function is for internal use only. DO NOT USE IT!
  */
 export function clearJoinpointMappers(): void {
-  JoinpointMappers.length = 0;
-  javaClassWrappers.clear();
+  const mappers = getCurrentJoinpointMappers();
+  mappers.length = 0;
+  wrapperCaches.delete(mappers);
 }
 
 /**
@@ -171,7 +187,7 @@ export function clearJoinpointMappers(): void {
  * Read-only use: adding mappers here bypasses the wrapJoinPoint cache.
  */
 export function getJoinpointMappers(): JoinpointMapper[] {
-  return JoinpointMappers;
+  return getCurrentJoinpointMappers();
 }
 
 /**
@@ -179,8 +195,8 @@ export function getJoinpointMappers(): JoinpointMapper[] {
  */
 export type JoinpointMapperType = { [key: string]: typeof LaraJoinPoint };
 
-export function registerJoinpointMapper(mapper: JoinpointMapperType): void {
-  addJoinpointMapper({
+function createJoinpointMapper(mapper: JoinpointMapperType): JoinpointMapper {
+  return {
     toJpClass(jpTypename: string) {
       return mapper[jpTypename];
     },
@@ -188,7 +204,16 @@ export function registerJoinpointMapper(mapper: JoinpointMapperType): void {
     fromJpClass(jpType: typeof LaraJoinPoint) {
       return Object.keys(mapper).find((key) => mapper[key] === jpType);
     },
-  });
+  };
+}
+
+export function registerGlobalJoinpointMapper(mapper: JoinpointMapperType): void {
+  JoinpointMappers.push(createJoinpointMapper(mapper));
+  wrapperCaches.delete(JoinpointMappers);
+}
+
+export function registerJoinpointMapper(mapper: JoinpointMapperType): void {
+  addJoinpointMapper(createJoinpointMapper(mapper));
 }
 
 /**
@@ -213,7 +238,8 @@ export function registerJoinpointMapperFunction(
 }
   
 export function wrapJoinPoint(obj: any): any {
-  if (JoinpointMappers.length === 0) {
+  const joinpointMappers = getCurrentJoinpointMappers();
+  if (joinpointMappers.length === 0) {
     return obj;
   }
 
@@ -237,13 +263,18 @@ export function wrapJoinPoint(obj: any): any {
     return obj.map(wrapJoinPoint);
   }
 
+  let javaClassWrappers = wrapperCaches.get(joinpointMappers);
+  if (javaClassWrappers === undefined) {
+    javaClassWrappers = new Map();
+    wrapperCaches.set(joinpointMappers, javaClassWrappers);
+  }
   const javaClass = Object.getPrototypeOf(obj);
   let wrap = javaClassWrappers.get(javaClass);
   if (wrap === undefined) {
     if (!JavaTypes.isJavaObject(obj)) {
       return obj;
     }
-    wrap = javaClassWrapper(obj);
+    wrap = javaClassWrapper(obj, joinpointMappers);
     javaClassWrappers.set(javaClass, wrap);
   }
   return wrap(obj);
@@ -259,12 +290,12 @@ export function wrapJoinPoint(obj: any): any {
  * elements, enums become their toString(). Any other Java object (DataClass, File,
  * Optional, Map, ...) is returned as-is.
  */
-function javaClassWrapper(obj: any): (javaObj: any) => any {
+function javaClassWrapper(obj: any, mappers: JoinpointMapper[]): (javaObj: any) => any {
   if (JavaTypes.JoinPoint.isJoinPoint(obj)) {
     const jpType: string = obj.joinPointType();
     // Iterate in reverse order, to give priority to most recently added mappers
-    for (let i = JoinpointMappers.length - 1; i >= 0; i--) {
-      const jpClass = JoinpointMappers[i].toJpClass(jpType);
+    for (let i = mappers.length - 1; i >= 0; i--) {
+      const jpClass = mappers[i].toJpClass(jpType);
       if (jpClass) {
         return (javaJp) => new jpClass(javaJp);
       }

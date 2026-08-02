@@ -50,7 +50,7 @@ async function buildInterfaces(
 
 import {
   LaraJoinPoint,
-  registerJoinpointMapper,
+  registerGlobalJoinpointMapper,
   wrapJoinPoint,
   unwrapJoinPoint,
 ${importedEnums.map((name) => `  ${name},`).join("\n")}
@@ -85,7 +85,7 @@ function generateJoinpointMappers(joinpoints: ConvertedJoinpoint[], enums: Conve
     outputFile,
     `\nlet registered = false;
 if (!registered) {
-  registerJoinpointMapper(JoinpointMapper);
+  registerGlobalJoinpointMapper(JoinpointMapper);
   registered = true;
 }\n\n`
   );

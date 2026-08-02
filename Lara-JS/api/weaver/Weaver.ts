@@ -15,6 +15,7 @@ import {
   runWithWeaverContext,
   type WeaverContext,
 } from "../../code/WeaverContext.ts";
+import { getExecutionContext } from "../lara/util/ExecutionContext.ts";
 
 /**
  * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
@@ -25,7 +26,17 @@ let usingLaraCommonLanguage = false;
  * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
  */
 export function setUsingLaraCommonLanguage(value: boolean = false) {
-  usingLaraCommonLanguage = value;
+  const executionContext = getExecutionContext();
+  if (executionContext === undefined) {
+    usingLaraCommonLanguage = value;
+    return;
+  }
+
+  executionContext.usingLaraCommonLanguage = value;
+}
+
+function isUsingLaraCommonLanguage(): boolean {
+  return getExecutionContext()?.usingLaraCommonLanguage ?? usingLaraCommonLanguage;
 }
 
 /**
@@ -95,7 +106,7 @@ export default class Weaver {
   static getDefaultAttribute<T extends typeof LaraJoinPoint>(
     joinPointType: T | string
   ): keyof T | string | null {
-    if (usingLaraCommonLanguage === true) {
+    if (isUsingLaraCommonLanguage()) {
       return JavaTypes.getType(
         "pt.up.fe.specs.lara.commonlang.LaraCommonLang"
       ).getDefaultAttribute(joinPointType) as string | null;

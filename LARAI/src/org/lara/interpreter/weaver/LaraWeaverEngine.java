@@ -14,6 +14,7 @@
 package org.lara.interpreter.weaver;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,14 +30,18 @@ import pt.up.fe.specs.util.SpecsIo;
 public abstract class LaraWeaverEngine extends WeaverEngine {
     private LaraWeaverState state;
     protected DataStore dataStore;
+    private boolean running;
+    private File temporarySourceFolder;
 
     public LaraWeaverEngine() {
         state = null;
         dataStore = null;
+        running = false;
+        temporarySourceFolder = null;
     }
 
     @Override
-    public boolean run(DataStore dataStore) {
+    public synchronized boolean run(DataStore dataStore) {
         // FIXME: This should not be necessary, as run/begin() already receives the sources list. We have 2 sources of truth.
         List<File> sources = dataStore.get(LaraiKeys.WORKSPACE_FOLDER).getFiles();
         File outputDir = dataStore.get(LaraiKeys.OUTPUT_FOLDER);
@@ -48,7 +53,7 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
      * Overload that creates temporary files, to ease integration with JS.
      *
      */
-    public boolean run(String[] filenames, String[] codes, DataStore dataStore) {
+    public synchronized boolean run(String[] filenames, String[] codes, DataStore dataStore) {
 
         if (filenames.length != codes.length) {
             throw new RuntimeException("Expected length of filenames and codes to be the same: " + filenames.length
@@ -57,23 +62,37 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
 
         // Create files in temporary folder
         var files = new ArrayList<File>();
-        var tempFolder = SpecsIo.getTempFolder();
-        for (int i = 0; i < filenames.length; i++) {
-            var tempFile = new File(tempFolder, filenames[i]);
-            SpecsIo.write(tempFile, codes[i]);
-            tempFile.deleteOnExit();
-            files.add(tempFile);
+        var tempFolder = SpecsIo.newRandomFolder();
+        try {
+            for (int i = 0; i < filenames.length; i++) {
+                var sourceFilename = filenames[i];
+                var filename = sourceFilename == null
+                        ? null
+                        : Path.of(sourceFilename.replace('\\', '/')).getFileName();
+                if (filename == null || filename.toString().isBlank()
+                        || filename.toString().equals(".") || filename.toString().equals("..")) {
+                    throw new RuntimeException("Expected a non-empty source filename at index " + i);
+                }
+
+                var tempFile = new File(tempFolder, filename.toString());
+                SpecsIo.write(tempFile, codes[i]);
+                files.add(tempFile);
+            }
+
+            dataStore.set(LaraiKeys.WORKSPACE_FOLDER, FileList.newInstance(files));
+            boolean result = run(dataStore);
+            temporarySourceFolder = tempFolder;
+            return result;
+        } catch (RuntimeException | Error e) {
+            SpecsIo.deleteFolder(tempFolder);
+            throw e;
         }
-
-        dataStore.set(LaraiKeys.WORKSPACE_FOLDER, FileList.newInstance(files));
-
-        return run(dataStore);
     }
 
     private boolean run(List<File> sources, File outputDir, DataStore dataStore) {
         // Initialize state
-        if (state != null) {
-            state.close(); // Close previous state
+        if (running) {
+            end(); // Close previous state
         }
         state = new LaraWeaverState(dataStore);
         setData(dataStore);
@@ -82,19 +101,40 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
         eventTrigger.registerReceivers(getGears());
         setEventTrigger(eventTrigger);
 
-        return begin(sources, outputDir, dataStore);
+        try {
+            var result = begin(sources, outputDir, dataStore);
+            running = true;
+            return result;
+        } catch (RuntimeException | Error e) {
+            state.close();
+            state = null;
+            throw e;
+        }
     }
 
     /**
      * Closes the weaver and ends execution.
      */
-    public boolean end() {
-        if (state != null) {
-            state.close();
+    public synchronized boolean end() {
+        if (!running && state == null && temporarySourceFolder == null) {
+            return true;
         }
 
-        // Close weaver
-        return close();
+        try {
+            if (state != null) {
+                state.close();
+            }
+
+            // Close weaver
+            return close();
+        } finally {
+            state = null;
+            running = false;
+            if (temporarySourceFolder != null) {
+                SpecsIo.deleteFolder(temporarySourceFolder);
+                temporarySourceFolder = null;
+            }
+        }
     }
 
     @Override
