@@ -7,8 +7,7 @@ import { fork } from "child_process";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import {
-  addActiveChildProcess,
-  getActiveChildProcesses,
+  ChildProcessRegistry,
   listenForTerminationSignals,
 } from "./ChildProcessHandling.ts";
 import type WeaverConfiguration from "./WeaverConfiguration.ts";
@@ -25,6 +24,8 @@ export default class WeaverLauncher {
 
   private midExecution = false;
 
+  private readonly childProcesses = new ChildProcessRegistry();
+
   constructor(config: WeaverConfiguration) {
     this.config = config;
     this.debug = Debug(`WeaverLauncher:${this.config.weaverPrettyName}:main`);
@@ -36,7 +37,7 @@ export default class WeaverLauncher {
     if (cliArgs.length > 0 && cliArgs[0] === "classic") {
       const weaverArgs = cliArgs.slice(1);
 
-      return new Promise<void>((resolve, reject) => {
+      return new Promise<void>((_resolve, _reject) => {
         try {
           console.log(
             `Executing ${this.config.weaverPrettyName} script in classic CLI mode...`
@@ -128,7 +129,7 @@ export default class WeaverLauncher {
 
     if (this.midExecution) return;
     this.midExecution = true;
-    const activeProcess = Object.values(getActiveChildProcesses())[0];
+    const activeProcess = this.childProcesses.getActiveChildProcess();
 
     if (activeProcess?.exitCode === null) {
       const promise = new Promise((resolve) => {
@@ -156,7 +157,7 @@ export default class WeaverLauncher {
       args,
     } as WeaverMessageFromLauncher);
 
-    addActiveChildProcess(child);
+    this.childProcesses.addActiveChildProcess(child);
     this.midExecution = false;
   }
 

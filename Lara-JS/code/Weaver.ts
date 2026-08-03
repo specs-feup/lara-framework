@@ -8,6 +8,7 @@ import { isValidFileExtension } from "./FileExtensions.ts";
 import type WeaverMessageFromLauncher from "./WeaverMessageFromLauncher.ts";
 import {
   createWeaverContext,
+  clearDefaultWeaverContext,
   getCurrentWeaverContext,
   setDefaultWeaverContext,
   setupJavaEnvironment,
@@ -40,7 +41,17 @@ export class Weaver {
     debug(`${config.weaverPrettyName} execution arguments: %O`, args);
 
     const context = await createWeaverContext(config, args);
-    setDefaultWeaverContext(context);
+    try {
+      setDefaultWeaverContext(context);
+    } catch (error: unknown) {
+      try {
+        context.shutdown();
+      } catch (cleanupError: unknown) {
+        debug("Could not clean up rejected Weaver context: %O", cleanupError);
+      }
+
+      throw error;
+    }
   }
 
   static start() {
@@ -101,7 +112,9 @@ export class Weaver {
   }
 
   static shutdown() {
-    getCurrentWeaverContext().shutdown();
+    const context = getCurrentWeaverContext();
+    context.shutdown();
+    clearDefaultWeaverContext(context);
   }
 }
 

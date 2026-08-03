@@ -74,6 +74,10 @@ export class WeaverContext {
     return this.started;
   }
 
+  public isClosed(): boolean {
+    return this.closed;
+  }
+
   private assertOpen(): void {
     if (this.closed) {
       throw new Error("Cannot use a closed Weaver context.");
@@ -108,9 +112,26 @@ export function getCurrentWeaverContext(): WeaverContext {
 export function setDefaultWeaverContext(
   context: WeaverContext | undefined,
 ): void {
+  if (
+    context !== undefined &&
+    defaultContext !== undefined &&
+    defaultContext !== context &&
+    !defaultContext.isClosed()
+  ) {
+    throw new Error(
+      "A default Weaver context is already active. Use Weaver.createContext() for concurrent sessions.",
+    );
+  }
+
   defaultContext = context;
   setDefaultExecutionContext(context?.execution);
   setCompatibilityGlobal(context);
+}
+
+export function clearDefaultWeaverContext(context: WeaverContext): void {
+  if (defaultContext === context) {
+    setDefaultWeaverContext(undefined);
+  }
 }
 
 export function runWithWeaverContext<T>(

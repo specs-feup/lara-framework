@@ -4,6 +4,7 @@ import JavaTypes, {
 import { getExecutionContext } from "@specs-feup/lara/api/lara/util/ExecutionContext.ts";
 import Weaver from "@specs-feup/lara/api/weaver/Weaver.ts";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
 import util from "util";
@@ -133,10 +134,17 @@ export class WeaverLegacyTester {
     const context = await Weaver.createContext();
     const output: string[] = [];
     context.execution.output = output;
+    const outputRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "lara-legacy-test-"),
+    );
 
     try {
       await Weaver.runWithContext(context, async () => {
         const datastore = context.datastore;
+        datastore.set(
+          JavaTypes.LaraiKeys.OUTPUT_FOLDER,
+          new JavaTypes.File(outputRoot),
+        );
         this.datastoreSettings.forEach((value, key) => {
           datastore.set(key, value);
         });
@@ -169,8 +177,12 @@ export class WeaverLegacyTester {
         await import(scriptUrl.href);
       });
     } finally {
-      context.shutdown();
-      context.execution.output = undefined;
+      try {
+        context.shutdown();
+      } finally {
+        context.execution.output = undefined;
+        fs.rmSync(outputRoot, { recursive: true, force: true });
+      }
     }
 
     // Do not check expected output
@@ -199,7 +211,9 @@ export class WeaverLegacyTester {
       throw new Error("Expected outputs not found");
     }
 
-    expect(WeaverLegacyTester.normalize(output.join(""))).toEqual(
+    const actualOutput = output.join("").replaceAll(outputRoot, ".");
+
+    expect(WeaverLegacyTester.normalize(actualOutput)).toEqual(
       WeaverLegacyTester.normalize(
         fs
           .readFileSync(expectedResource, "utf8")
