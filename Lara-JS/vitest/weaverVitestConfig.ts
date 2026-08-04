@@ -26,11 +26,11 @@ export function createWeaverVitestConfig(weaver: WeaverConfiguration) {
       experimental: {
         viteModuleRunner: false,
       },
-      fileParallelism: false,
+      fileParallelism: true,
       globals: true,
       hookTimeout: 60_000,
       isolate: false,
-      maxWorkers: 1,
+      maxWorkers: 4,
       pool: "forks",
       sequence: {
         concurrent: true,
