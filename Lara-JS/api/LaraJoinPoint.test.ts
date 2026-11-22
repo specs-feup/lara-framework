@@ -1,9 +1,13 @@
 import {
   clearJoinpointMappers,
-  getJoinpointMappers,
   registerJoinpointMapper,
   wrapJoinPoint,
 } from "./LaraJoinPoint.ts";
+import {
+  createExecutionContext,
+  runWithExecutionContext,
+} from "./lara/util/ExecutionContext.ts";
+import { IdGeneratorClass } from "./lara/util/IdGenerator.ts";
 import JavaTypes from "./lara/util/JavaTypes.ts";
 
 // wrapJoinPoint on values that are not join points. Join points are covered by
@@ -18,15 +22,13 @@ const DayOfWeek = JavaTypes.getType("java.time.DayOfWeek");
 const Month = JavaTypes.getType("java.time.Month");
 
 describe("wrapJoinPoint", () => {
-  // Module state is shared between test files, so restore the mappers afterwards
-  const savedMappers = [...getJoinpointMappers()];
-  beforeEach(() => {
-    clearJoinpointMappers();
-    registerJoinpointMapper({});
-  });
-  afterAll(() => {
-    clearJoinpointMappers();
-    getJoinpointMappers().push(...savedMappers);
+  aroundEach(async (runTest) => {
+    const context = createExecutionContext(new IdGeneratorClass());
+    await runWithExecutionContext(context, async () => {
+      clearJoinpointMappers();
+      registerJoinpointMapper({});
+      await runTest();
+    });
   });
 
   it("returns values unchanged when no mapper is registered", () => {
