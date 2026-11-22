@@ -31,13 +31,30 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
     private LaraWeaverState state;
     protected DataStore dataStore;
     private boolean running;
-    private File temporarySourceFolder;
+    private SourceWorkspace temporaryWorkspace;
+
+    private record SourceWorkspace(DataStore store, File folder, FileList files, FileList previousFiles)
+            implements AutoCloseable {
+        @Override
+        public void close() {
+            try {
+                if (store.get(LaraiKeys.WORKSPACE_FOLDER.getName()) == files) {
+                    if (previousFiles == null) {
+                        store.remove(LaraiKeys.WORKSPACE_FOLDER);
+                    } else {
+                        store.set(LaraiKeys.WORKSPACE_FOLDER, previousFiles);
+                    }
+                }
+            } finally {
+                SpecsIo.deleteTempDirectory(folder);
+            }
+        }
+    }
 
     public LaraWeaverEngine() {
         state = null;
         dataStore = null;
         running = false;
-        temporarySourceFolder = null;
     }
 
     @Override
@@ -63,6 +80,7 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
         // Create files in temporary folder
         var files = new ArrayList<File>();
         var tempFolder = SpecsIo.newRandomFolder();
+        SourceWorkspace workspace = null;
         try {
             for (int i = 0; i < filenames.length; i++) {
                 var sourceFilename = filenames[i];
@@ -79,13 +97,30 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
                 files.add(tempFile);
             }
 
-            dataStore.set(LaraiKeys.WORKSPACE_FOLDER, FileList.newInstance(files));
+            if (running) {
+                end();
+            }
+
+            var sourceFiles = FileList.newInstance(files);
+            var previousFiles = dataStore.hasValue(LaraiKeys.WORKSPACE_FOLDER)
+                    ? (FileList) dataStore.get(LaraiKeys.WORKSPACE_FOLDER.getName())
+                    : null;
+            workspace = new SourceWorkspace(dataStore, tempFolder, sourceFiles, previousFiles);
+            dataStore.set(LaraiKeys.WORKSPACE_FOLDER, sourceFiles);
             boolean result = run(dataStore);
-            temporarySourceFolder = tempFolder;
+            temporaryWorkspace = workspace;
             return result;
-        } catch (RuntimeException | Error e) {
-            SpecsIo.deleteFolder(tempFolder);
-            throw e;
+        } catch (RuntimeException | Error failure) {
+            try {
+                if (workspace == null) {
+                    SpecsIo.deleteTempDirectory(tempFolder);
+                } else {
+                    workspace.close();
+                }
+            } catch (RuntimeException | Error cleanupError) {
+                failure.addSuppressed(cleanupError);
+            }
+            throw failure;
         }
     }
 
@@ -97,43 +132,56 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
         state = new LaraWeaverState(dataStore);
         setData(dataStore);
 
-        var eventTrigger = new EventTrigger();
-        eventTrigger.registerReceivers(getGears());
-        setEventTrigger(eventTrigger);
-
         try {
+            var eventTrigger = new EventTrigger();
+            eventTrigger.registerReceivers(getGears());
+            setEventTrigger(eventTrigger);
+
             var result = begin(sources, outputDir, dataStore);
             running = true;
             return result;
-        } catch (RuntimeException | Error e) {
-            state.close();
-            state = null;
-            throw e;
+        } catch (RuntimeException | Error failure) {
+            try {
+                state.close();
+            } catch (RuntimeException | Error cleanupError) {
+                failure.addSuppressed(cleanupError);
+            } finally {
+                state = null;
+                setEventTrigger(null);
+            }
+
+            try {
+                onBeginFailure();
+            } catch (RuntimeException | Error cleanupError) {
+                failure.addSuppressed(cleanupError);
+            }
+            throw failure;
         }
+    }
+
+    /** Discards subclass-owned resources after failed initialization. */
+    protected void onBeginFailure() {
     }
 
     /**
      * Closes the weaver and ends execution.
      */
     public synchronized boolean end() {
-        if (!running && state == null && temporarySourceFolder == null) {
+        if (!running && state == null && temporaryWorkspace == null) {
             return true;
         }
 
-        try {
+        try (var workspace = temporaryWorkspace) {
             if (state != null) {
                 state.close();
             }
 
-            // Close weaver
             return close();
         } finally {
             state = null;
             running = false;
-            if (temporarySourceFolder != null) {
-                SpecsIo.deleteFolder(temporarySourceFolder);
-                temporarySourceFolder = null;
-            }
+            temporaryWorkspace = null;
+            setEventTrigger(null);
         }
     }
 
