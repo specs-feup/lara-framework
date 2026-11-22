@@ -25,28 +25,33 @@ checkTrue(
 );
 
 // LineIterator from File
-const filename = "line_iterator_test.txt";
-const file = Io.writeFile(filename, stringContents);
-const fileLineIterator = new LineIterator(file);
+const tempFolder = Io.newRandomFolder();
+try {
+    const filename = Io.getPath(tempFolder, "line_iterator_test.txt");
+    const file = Io.writeFile(filename, stringContents);
+    const fileLineIterator = new LineIterator(file);
 
-stringTest = "";
-isFirstLine = true;
+    stringTest = "";
+    isFirstLine = true;
 
-// Use javascript iterator
-while (fileLineIterator.hasNext()) {
-    const line = fileLineIterator.next();
-    if (isFirstLine) {
-        isFirstLine = false;
-    } else {
-        stringTest += "\n";
+    // Use javascript iterator
+    while (fileLineIterator.hasNext()) {
+        const line = fileLineIterator.next();
+        if (isFirstLine) {
+            isFirstLine = false;
+        } else {
+            stringTest += "\n";
+        }
+
+        stringTest += line;
     }
 
-    stringTest += line;
+    checkTrue(
+        stringTest === stringContents,
+        "Expected file to be the same as stringContents: " + stringTest
+    );
+
+    checkTrue(Io.deleteFile(file), "Unable to delete file: " + filename);
+} finally {
+    Io.deleteFolder(tempFolder);
 }
-
-checkTrue(
-    stringTest === stringContents,
-    "Expected file to be the same as stringContents: " + stringTest
-);
-
-checkTrue(Io.deleteFile(file), "Unable to delete file: " + filename);
