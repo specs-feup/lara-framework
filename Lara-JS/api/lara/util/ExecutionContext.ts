@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IdGeneratorClass } from "./IdGenerator.ts";
+import type JoinPoints from "../../weaver/JoinPoints.ts";
 import type { JoinpointMapper } from "../../LaraJoinPoint.ts";
 
 /**
@@ -13,6 +14,7 @@ export interface LaraExecutionContext {
   readonly idGenerator: IdGeneratorClass;
   readonly messagesSet: Set<string>;
   joinpointMappers?: JoinpointMapper[];
+  selectorJoinPointsClass?: typeof JoinPoints;
   usingLaraCommonLanguage: boolean;
   customPlatform?: string;
   defaultPrintToConsole?: boolean;

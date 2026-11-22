@@ -4,6 +4,7 @@ import {
   type DefaultAttribute,
 } from "../LaraJoinPoint.ts";
 import { laraGetter } from "../lara/core/LaraCore.ts";
+import { getExecutionContext } from "../lara/util/ExecutionContext.ts";
 import Accumulator from "../lara/util/Accumulator.ts";
 import { type JpFilterRules } from "../lara/util/JpFilter.ts";
 import JoinPoints from "./JoinPoints.ts";
@@ -13,18 +14,23 @@ import JpPredicate from "./predicate/JpPredicate.ts";
 import StringPredicate from "./predicate/StringPredicate.ts";
 import TypePredicate from "./predicate/TypePredicate.ts";
 
-/**
- * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
- */
-let selectorJoinPointsClass: typeof JoinPoints = JoinPoints;
+let defaultSelectorJoinPointsClass = JoinPoints;
 
-/**
- * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
- */
-export function setSelectorJoinPointsClass(
-  value: typeof JoinPoints = JoinPoints
-) {
-  selectorJoinPointsClass = value;
+/** @internal Overrides traversal for the active Lara execution. */
+export function setSelectorJoinPointsClass(value: typeof JoinPoints = JoinPoints) {
+  const context = getExecutionContext();
+  if (context === undefined) {
+    defaultSelectorJoinPointsClass = value;
+  } else {
+    context.selectorJoinPointsClass = value;
+  }
+}
+
+function getSelectorJoinPointsClass(): typeof JoinPoints {
+  const context = getExecutionContext();
+  return context === undefined
+    ? defaultSelectorJoinPointsClass
+    : context.selectorJoinPointsClass ?? JoinPoints;
 }
 
 /**
@@ -129,7 +135,7 @@ export default class Selector<
   private static STARTING_POINT = "_starting_point";
 
   constructor($baseJp?: LaraJoinPoint, inclusive = false) {
-    this.$baseJp = $baseJp ?? selectorJoinPointsClass.root();
+    this.$baseJp = $baseJp ?? getSelectorJoinPointsClass().root();
     this.addBaseJp = inclusive;
     this.lastName = Selector.STARTING_POINT;
     this.$currentJps.push(Selector.newJpChain(this.$baseJp));
@@ -308,12 +314,12 @@ export default class Selector<
     switch (traversal) {
       case TraversalType.PREORDER:
         fn = function ($jp: LaraJoinPoint, name?: JpPredicate) {
-          return selectorJoinPointsClass.descendants($jp, name);
+          return getSelectorJoinPointsClass().descendants($jp, name);
         };
         break;
       case TraversalType.POSTORDER:
         fn = function ($jp: LaraJoinPoint, name?: JpPredicate) {
-          return selectorJoinPointsClass.descendantsPostorder($jp, name);
+          return getSelectorJoinPointsClass().descendantsPostorder($jp, name);
         };
         break;
       default:
@@ -372,7 +378,7 @@ export default class Selector<
     return this.searchPrivate(
       jpPredicate,
       function ($jp: LaraJoinPoint, type?: JpPredicate) {
-        return selectorJoinPointsClass.children($jp, type);
+        return getSelectorJoinPointsClass().children($jp, type);
       },
       jpFilter
     );
@@ -424,7 +430,7 @@ export default class Selector<
     return this.searchPrivate(
       jpPredicate,      
       function ($jp: LaraJoinPoint, name?: JpPredicate) {
-        return selectorJoinPointsClass.scope($jp, name);
+        return getSelectorJoinPointsClass().scope($jp, name);
       },
       jpFilter
     );
@@ -441,7 +447,7 @@ export default class Selector<
     /**
      * Lara Common Language dirty hack. REMOVE ME PLEASE!
      */
-    if (selectorJoinPointsClass !== JoinPoints && type.isLaraJoinPoint()) {      
+    if (getSelectorJoinPointsClass() !== JoinPoints && type.isLaraJoinPoint()) {
       // We are in LCL mode.
       throw new Error("In LCL mode you are required to specify a type in a search.");
     }

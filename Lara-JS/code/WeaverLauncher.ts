@@ -4,6 +4,7 @@ import * as path from "path";
 import * as chokidar from "chokidar";
 import { hideBin } from "yargs/helpers";
 import { fork } from "child_process";
+import type { Writable } from "node:stream";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import {
@@ -17,6 +18,11 @@ import { Weaver } from "./Weaver.ts";
 
 listenForTerminationSignals();
 
+export interface WeaverProcessOutput {
+  stdout: Writable;
+  stderr: Writable;
+}
+
 export default class WeaverLauncher {
   debug!: Debug.Debugger;
 
@@ -26,8 +32,15 @@ export default class WeaverLauncher {
 
   private readonly childProcesses = new ChildProcessRegistry();
 
-  constructor(config: WeaverConfiguration) {
+  private readonly output?: WeaverProcessOutput;
+
+  /** Pass separate streams for each launcher to capture Java and native process output. */
+  constructor(
+    config: WeaverConfiguration,
+    output?: WeaverProcessOutput,
+  ) {
     this.config = config;
+    this.output = output;
     this.debug = Debug(`WeaverLauncher:${this.config.weaverPrettyName}:main`);
   }
 
@@ -35,6 +48,9 @@ export default class WeaverLauncher {
     const cliArgs = customArgs ?? hideBin(process.argv);
 
     if (cliArgs.length > 0 && cliArgs[0] === "classic") {
+      if (this.output !== undefined) {
+        throw new Error("Process output capture requires the forked weaver launcher");
+      }
       const weaverArgs = cliArgs.slice(1);
 
       return new Promise<void>((_resolve, _reject) => {
@@ -151,7 +167,11 @@ export default class WeaverLauncher {
 
     this.debug("Launcher weaver using the script '" + weaverScript + "'");
 
-    const child = fork(weaverScript);
+    const child = fork(weaverScript, { silent: this.output !== undefined });
+    if (this.output !== undefined) {
+      child.stdout!.pipe(this.output.stdout, { end: false });
+      child.stderr!.pipe(this.output.stderr, { end: false });
+    }
     child.send({
       config: this.config,
       args,

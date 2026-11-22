@@ -1,6 +1,8 @@
 import Platforms from "./Platforms.ts";
 import System from "./System.ts";
 import { LaraJoinPoint, registerJoinpointMapper } from "../LaraJoinPoint.ts";
+import JoinPoints from "../weaver/JoinPoints.ts";
+import Selector, { setSelectorJoinPointsClass } from "../weaver/Selector.ts";
 import Weaver, {
   setUsingLaraCommonLanguage,
 } from "../weaver/Weaver.ts";
@@ -84,6 +86,28 @@ describe("contextual Lara state", () => {
       { own: true, other: true },
       { own: true, other: true },
     ]);
+  });
+
+  it("keeps selector traversal overrides isolated across executions", async () => {
+    const visits: string[] = [];
+
+    await Promise.all(["first", "second"].map((name) => {
+      class SessionJoinPoints extends JoinPoints {
+        static override root() {
+          visits.push(name);
+          return new LaraJoinPoint({});
+        }
+      }
+
+      const context = createExecutionContext(new IdGeneratorClass());
+      return runWithExecutionContext(context, async () => {
+        setSelectorJoinPointsClass(SessionJoinPoints);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        new Selector();
+      });
+    }));
+
+    expect(visits).toEqual(["first", "second"]);
   });
 
   it("keeps Lara Common Language mode isolated across executions", async () => {

@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import JavaTypes from "../api/lara/util/JavaTypes.ts";
 import java from "java";
 import type { Environment } from "vitest/runtime";
 import { Weaver } from "../code/Weaver.ts";
@@ -15,34 +19,42 @@ const environment: Environment = {
 
   async setup(global, rawOptions) {
     const options = rawOptions as unknown as WeaverEnvironmentOptions;
-    let weaverStarted = false;
+    const outputRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lara-weaver-worker-"));
 
     // Vitest sends all results (including worker coverage) before it terminates
     // the fork. Stopping node-java any earlier also closes Vitest's IPC handle.
-    process.once("SIGTERM", () => {
+    const stop = () => {
       let exitCode = 0;
 
       try {
-        if (weaverStarted) {
-          Weaver.shutdown();
-        }
+        Weaver.shutdown();
         java.stop();
       } catch (error) {
         console.error("Failed to stop the Weaver Java runtime cleanly.", error);
         exitCode = 1;
       } finally {
-        exitProcess(exitCode);
+        try {
+          fs.rmSync(outputRoot, { recursive: true, force: true });
+        } finally {
+          exitProcess(exitCode);
+        }
       }
-    });
+    };
 
     const message = {
       args: { _: [], $0: "" },
       config: options.weaver,
     };
 
-    await Weaver.setupWeaver(message.args, message.config);
-    Weaver.start();
-    weaverStarted = true;
+    try {
+      await Weaver.setupWeaver(message.args, message.config);
+      Weaver.getDatastore().set(JavaTypes.LaraiKeys.OUTPUT_FOLDER, new JavaTypes.File(outputRoot));
+      Weaver.start();
+    } catch (error) {
+      fs.rmSync(outputRoot, { recursive: true, force: true });
+      throw error;
+    }
+    process.once("SIGTERM", stop);
 
     return {
       teardown() {},
