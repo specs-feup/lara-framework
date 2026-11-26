@@ -1,10 +1,11 @@
-import { getExecutionContext } from "./ExecutionContext.ts";
+import { ExecutionLocal } from "./ExecutionContext.ts";
+
+const messagesSets = new ExecutionLocal(() => new Set<string>());
 
 export default class PrintOnce {
-  private static readonly defaultMessagesSet = new Set<string>();
-
+  /** Messages already printed by the current execution. */
   static get messagesSet(): Set<string> {
-    return getExecutionContext()?.messagesSet ?? PrintOnce.defaultMessagesSet;
+    return messagesSets.get();
   }
 
   static message(message: string) {

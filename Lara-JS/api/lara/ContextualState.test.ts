@@ -1,27 +1,25 @@
 import Platforms from "./Platforms.ts";
 import System from "./System.ts";
-import { LaraJoinPoint, registerJoinpointMapper } from "../LaraJoinPoint.ts";
+import {
+  LaraJoinPoint,
+  registerGlobalJoinpointMapper,
+  registerJoinpointMapper,
+} from "../LaraJoinPoint.ts";
 import JoinPoints from "../weaver/JoinPoints.ts";
 import Selector, { setSelectorJoinPointsClass } from "../weaver/Selector.ts";
 import Weaver, {
+  isUsingLaraCommonLanguage,
   setUsingLaraCommonLanguage,
 } from "../weaver/Weaver.ts";
-import {
-  createExecutionContext,
-  runWithExecutionContext,
-} from "./util/ExecutionContext.ts";
-import { IdGeneratorClass } from "./util/IdGenerator.ts";
+import { LaraExecution } from "./util/ExecutionContext.ts";
 
 describe("contextual Lara state", () => {
   it("keeps platform overrides isolated across interleaved executions", async () => {
-    const contexts = [
-      createExecutionContext(new IdGeneratorClass()),
-      createExecutionContext(new IdGeneratorClass()),
-    ];
+    const contexts = [new LaraExecution(), new LaraExecution()];
 
     const results = await Promise.all(
       contexts.map((context, index) =>
-        runWithExecutionContext(context, async () => {
+        context.run(async () => {
           if (index === 0) {
             Platforms.setLinux();
           } else {
@@ -44,14 +42,11 @@ describe("contextual Lara state", () => {
   });
 
   it("keeps System's default output policy isolated across executions", async () => {
-    const contexts = [
-      createExecutionContext(new IdGeneratorClass()),
-      createExecutionContext(new IdGeneratorClass()),
-    ];
+    const contexts = [new LaraExecution(), new LaraExecution()];
 
     const results = await Promise.all(
       contexts.map((context, index) =>
-        runWithExecutionContext(context, async () => {
+        context.run(async () => {
           System.defaultPrintToConsole = index === 0;
           await new Promise<void>((resolve) => setImmediate(resolve));
           return System.defaultPrintToConsole;
@@ -63,15 +58,12 @@ describe("contextual Lara state", () => {
   });
 
   it("keeps joinpoint mappers isolated across executions", async () => {
-    const contexts = [
-      createExecutionContext(new IdGeneratorClass()),
-      createExecutionContext(new IdGeneratorClass()),
-    ];
+    const contexts = [new LaraExecution(), new LaraExecution()];
     const names = ["ContextualFirst", "ContextualSecond"];
 
     const results = await Promise.all(
       contexts.map((context, index) =>
-        runWithExecutionContext(context, async () => {
+        context.run(async () => {
           registerJoinpointMapper({ [names[index]]: LaraJoinPoint });
           await new Promise<void>((resolve) => setImmediate(resolve));
           return {
@@ -88,6 +80,20 @@ describe("contextual Lara state", () => {
     ]);
   });
 
+  it("layers global mappers, including late ones, under each execution's own", async () => {
+    class Own extends LaraJoinPoint {}
+    await new LaraExecution().run(async () => {
+      registerJoinpointMapper({ ContextualOwn: Own });
+      expect(Weaver.findJoinpointType("ContextualLateGlobal")).toBeUndefined();
+
+      // Generated weaver modules can load after an execution has resolved its mappers
+      registerGlobalJoinpointMapper({ ContextualLateGlobal: LaraJoinPoint });
+
+      expect(Weaver.findJoinpointType("ContextualLateGlobal")).toBe(LaraJoinPoint);
+      expect(Weaver.findJoinpointType("ContextualOwn")).toBe(Own);
+    });
+  });
+
   it("keeps selector traversal overrides isolated across executions", async () => {
     const visits: string[] = [];
 
@@ -99,8 +105,8 @@ describe("contextual Lara state", () => {
         }
       }
 
-      const context = createExecutionContext(new IdGeneratorClass());
-      return runWithExecutionContext(context, async () => {
+      const context = new LaraExecution();
+      return context.run(async () => {
         setSelectorJoinPointsClass(SessionJoinPoints);
         await new Promise<void>((resolve) => setImmediate(resolve));
         new Selector();
@@ -111,17 +117,14 @@ describe("contextual Lara state", () => {
   });
 
   it("keeps Lara Common Language mode isolated across executions", async () => {
-    const contexts = [
-      createExecutionContext(new IdGeneratorClass()),
-      createExecutionContext(new IdGeneratorClass()),
-    ];
+    const contexts = [new LaraExecution(), new LaraExecution()];
 
     const results = await Promise.all(
       contexts.map((context, index) =>
-        runWithExecutionContext(context, async () => {
+        context.run(async () => {
           setUsingLaraCommonLanguage(index === 0);
           await new Promise<void>((resolve) => setImmediate(resolve));
-          return context.usingLaraCommonLanguage;
+          return isUsingLaraCommonLanguage();
         }),
       ),
     );

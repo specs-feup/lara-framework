@@ -1,12 +1,14 @@
 import JavaTypes from "./util/JavaTypes.ts";
-import { getExecutionContext } from "./util/ExecutionContext.ts";
+import { ExecutionLocal } from "./util/ExecutionContext.ts";
+
+/** Platform forced by setLinux() and friends, per execution. */
+const customPlatform = new ExecutionLocal<string | undefined>(() => undefined);
 
 /**
  * Information about the current platform (e.g., if it is Linux, Windows or Mac)
  *
  */
 export default class Platforms {
-  private static compatibilityCustomPlatform: string | undefined = undefined;
   private static LINUX = "linux";
   private static UNIX = "unix";
   private static WINDOWS = "windows";
@@ -45,46 +47,30 @@ export default class Platforms {
   }
 
   static setLinux() {
-    Platforms.customPlatform = Platforms.LINUX;
+    customPlatform.set(Platforms.LINUX);
   }
 
   static setWindows() {
-    Platforms.customPlatform = Platforms.WINDOWS;
+    customPlatform.set(Platforms.WINDOWS);
   }
 
   static setMac() {
-    Platforms.customPlatform = Platforms.MAC;
+    customPlatform.set(Platforms.MAC);
   }
 
   private static testCustomPlatform(platform?: string) {
-    if (Platforms.customPlatform === undefined) {
+    const current = customPlatform.get();
+    if (current === undefined) {
       return undefined;
     }
 
-    return Platforms.customPlatform === platform;
+    return current === platform;
   }
 
   /**
    * If platform has been previously set to a custom one, resets setting. Otherwise, does nothing.
    */
   static setCurrent() {
-    Platforms.customPlatform = undefined;
-  }
-
-  private static get customPlatform(): string | undefined {
-    const context = getExecutionContext();
-    return context === undefined
-      ? Platforms.compatibilityCustomPlatform
-      : context.customPlatform;
-  }
-
-  private static set customPlatform(value: string | undefined) {
-    const context = getExecutionContext();
-    if (context === undefined) {
-      Platforms.compatibilityCustomPlatform = value;
-      return;
-    }
-
-    context.customPlatform = value;
+    customPlatform.set(undefined);
   }
 }

@@ -28,7 +28,7 @@ function buildLaraJoinPoint(inputFileName: string, outputFileName: string) {
 /* oxlint-disable typescript/no-explicit-any */
 
 import JavaTypes from "./lara/util/JavaTypes.ts";
-import { getExecutionContext } from "./lara/util/ExecutionContext.ts";
+import { ExecutionLocal } from "./lara/util/ExecutionContext.ts";
 
 /**
  * Type for type equality assertion. If T is equal to U, return Y, otherwise return N.
@@ -105,48 +105,71 @@ export interface JoinpointMapper {
   fromJpClass(jpType: typeof LaraJoinPoint): string | undefined;
 }
 
-const JoinpointMappers: JoinpointMapper[] = [];
+/**
+ * Mappers of generated weaver APIs. They describe the same Java classes for every execution
+ * in the process, so their modules register them once, when loaded.
+ */
+const globalMappers: JoinpointMapper[] = [];
+let globalMappersVersion = 0;
 
-function getCurrentJoinpointMappers(): JoinpointMapper[] {
-  const executionContext = getExecutionContext();
-  if (executionContext === undefined) {
-    return JoinpointMappers;
-  }
-
-  executionContext.joinpointMappers ??= [...JoinpointMappers];
-  return executionContext.joinpointMappers;
+/** Mappers registered by one execution, layered over the global ones. */
+interface ExecutionMappers {
+  readonly own: JoinpointMapper[];
+  includeGlobal: boolean;
+  /** Effective list and wrapper cache, rebuilt when either layer changes. */
+  resolved?: ResolvedMappers;
 }
 
-/**
- * How to wrap instances of each Java class seen by wrapJoinPoint, keyed by the
- * JS prototype node-java creates per Java class. Cleared when the mappers change.
- */
-const wrapperCaches = new WeakMap<
-  JoinpointMapper[],
-  Map<object, (javaObj: any) => any>
->();
+interface ResolvedMappers {
+  readonly globalVersion: number;
+  readonly mappers: JoinpointMapper[];
+  /**
+   * How to wrap instances of each Java class seen by wrapJoinPoint, keyed by the
+   * JS prototype node-java creates per Java class.
+   */
+  readonly wrappers: Map<object, (javaObj: any) => any>;
+}
+
+const executionMappers = new ExecutionLocal<ExecutionMappers>(() => ({
+  own: [],
+  includeGlobal: true,
+}));
+
+function resolveMappers(): ResolvedMappers {
+  const state = executionMappers.get();
+  if (state.resolved?.globalVersion !== globalMappersVersion) {
+    state.resolved = {
+      globalVersion: globalMappersVersion,
+      mappers: state.includeGlobal ? [...globalMappers, ...state.own] : [...state.own],
+      wrappers: new Map(),
+    };
+  }
+  return state.resolved;
+}
 
 function addJoinpointMapper(mapper: JoinpointMapper): void {
-  const mappers = getCurrentJoinpointMappers();
-  mappers.push(mapper);
-  wrapperCaches.delete(mappers);
+  const state = executionMappers.get();
+  state.own.push(mapper);
+  state.resolved = undefined;
 }
 
 /**
  * This function is for internal use only. DO NOT USE IT!
+ * Removes every mapper, including the global ones, from the current execution.
  */
 export function clearJoinpointMappers(): void {
-  const mappers = getCurrentJoinpointMappers();
-  mappers.length = 0;
-  wrapperCaches.delete(mappers);
+  const state = executionMappers.get();
+  state.own.length = 0;
+  state.includeGlobal = false;
+  state.resolved = undefined;
 }
 
 /**
  * This function is for internal use only. DO NOT USE IT!
- * Read-only use: adding mappers here bypasses the wrapJoinPoint cache.
+ * Mappers seen by the current execution, lowest priority first. Read-only.
  */
-export function getJoinpointMappers(): JoinpointMapper[] {
-  return getCurrentJoinpointMappers();
+export function getJoinpointMappers(): readonly JoinpointMapper[] {
+  return resolveMappers().mappers;
 }
 
 /**
@@ -166,11 +189,17 @@ function createJoinpointMapper(mapper: JoinpointMapperType): JoinpointMapper {
   };
 }
 
+/**
+ * Registers a mapper for every execution in the process. Meant for generated weaver APIs.
+ */
 export function registerGlobalJoinpointMapper(mapper: JoinpointMapperType): void {
-  JoinpointMappers.push(createJoinpointMapper(mapper));
-  wrapperCaches.delete(JoinpointMappers);
+  globalMappers.push(createJoinpointMapper(mapper));
+  globalMappersVersion++;
 }
 
+/**
+ * Registers a mapper for the current execution. It takes priority over earlier mappers.
+ */
 export function registerJoinpointMapper(mapper: JoinpointMapperType): void {
   addJoinpointMapper(createJoinpointMapper(mapper));
 }
@@ -201,8 +230,8 @@ export function registerJoinpointMapperFunction(
   fs.writeSync(
     outputFile,
     `\nexport function wrapJoinPoint(obj: any): any {
-  const joinpointMappers = getCurrentJoinpointMappers();
-  if (joinpointMappers.length === 0) {
+  const { mappers, wrappers } = resolveMappers();
+  if (mappers.length === 0) {
     return obj;
   }
 
@@ -226,19 +255,14 @@ export function registerJoinpointMapperFunction(
     return obj.map(wrapJoinPoint);
   }
 
-  let javaClassWrappers = wrapperCaches.get(joinpointMappers);
-  if (javaClassWrappers === undefined) {
-    javaClassWrappers = new Map();
-    wrapperCaches.set(joinpointMappers, javaClassWrappers);
-  }
   const javaClass = Object.getPrototypeOf(obj);
-  let wrap = javaClassWrappers.get(javaClass);
+  let wrap = wrappers.get(javaClass);
   if (wrap === undefined) {
     if (!JavaTypes.isJavaObject(obj)) {
       return obj;
     }
-    wrap = javaClassWrapper(obj, joinpointMappers);
-    javaClassWrappers.set(javaClass, wrap);
+    wrap = javaClassWrapper(obj, mappers);
+    wrappers.set(javaClass, wrap);
   }
   return wrap(obj);
 }
@@ -253,7 +277,7 @@ export function registerJoinpointMapperFunction(
  * elements, enums become their toString(). Any other Java object (DataClass, File,
  * Optional, Map, ...) is returned as-is.
  */
-function javaClassWrapper(obj: any, mappers: JoinpointMapper[]): (javaObj: any) => any {
+function javaClassWrapper(obj: any, mappers: readonly JoinpointMapper[]): (javaObj: any) => any {
   if (JavaTypes.JoinPoint.isJoinPoint(obj)) {
     const jpType: string = obj.joinPointType();
     // Iterate in reverse order, to give priority to most recently added mappers

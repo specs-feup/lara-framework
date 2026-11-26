@@ -2,21 +2,11 @@ package org.lara.interpreter.weaver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,22 +17,13 @@ import org.lara.interpreter.joptions.keys.FileList;
 import org.lara.interpreter.weaver.interf.AGear;
 import org.lara.interpreter.weaver.interf.JoinPoint2;
 import org.lara.interpreter.weaver.options.WeaverOption;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
 import org.suikasoft.jOptions.Interfaces.DataStore;
 
+import pt.up.fe.specs.util.SpecsIo;
+
 /**
- * Unit tests for LaraWeaverEngine class.
- * 
- * Tests cover:
- * - Abstract class behavior through concrete test implementation
- * - State management
- * - Data store operations
- * - Class loading functionality
- * - Exception handling
- * - Integration with LaraWeaverState
- * 
- * @author Generated Tests
+ * Session lifecycle of {@link LaraWeaverEngine}: option isolation, cleanup on both exit paths, and temporary
+ * source ownership.
  */
 @DisplayName("LaraWeaverEngine Tests")
 class LaraWeaverEngineTest {
@@ -50,51 +31,41 @@ class LaraWeaverEngineTest {
     @TempDir
     Path tempDir;
 
-    @Mock
-    private DataStore mockDataStore;
-
-    @Mock
-    private FileList mockJarPaths;
-
-    @Mock
-    private FileList mockWorkspaceFiles;
-
     private TestLaraWeaverEngine weaverEngine;
-    private File outputDir;
-    private List<File> sources;
-    private FileList currentWorkspaceFiles;
+    private DataStore options;
+    private FileList callerSources;
 
-    /**
-     * Concrete test implementation of LaraWeaverEngine
-     */
+    /** Records lifecycle calls and can fail on demand. */
     private static class TestLaraWeaverEngine extends LaraWeaverEngine {
-        private boolean beginCalled = false;
+        private final List<String> calls = new ArrayList<>();
         private boolean beginResult = true;
+        private RuntimeException beginFailure;
+        private RuntimeException closeFailure;
         private List<File> lastSources;
 
         @Override
         protected boolean begin(List<File> sources, File outputDir, DataStore dataStore) {
-            beginCalled = true;
+            calls.add("begin");
             lastSources = sources;
+            dataStore.set(LaraiKeys.DEBUG_MODE, true);
+            if (beginFailure != null) {
+                throw beginFailure;
+            }
             return beginResult;
         }
 
-        public boolean wasBeginCalled() {
-            return beginCalled;
-        }
-
-        public void setBeginResult(boolean result) {
-            this.beginResult = result;
-        }
-
-        public List<File> getLastSources() {
-            return lastSources;
-        }
-
-        // Implement required abstract methods from WeaverEngine
         @Override
         protected boolean close() {
+            calls.add("close");
+            if (closeFailure != null) {
+                throw closeFailure;
+            }
             return true;
+        }
+
+        @Override
+        protected void dispose() {
+            calls.add("dispose");
         }
 
         @Override
@@ -104,427 +75,152 @@ class LaraWeaverEngineTest {
 
         @Override
         public JoinPoint2<?, ?> getRootJp() {
-            return null; // Simplified for testing
+            return null;
         }
 
         @Override
         public List<AGear> getGears() {
-            return Arrays.asList(); // Empty list for testing
+            return List.of();
         }
 
         @Override
         public List<WeaverOption> getOptions() {
-            return Arrays.asList(); // Empty list for testing
+            return List.of();
         }
 
         @Override
         public boolean implementsEvents() {
-            return true; // Simplified for testing
+            return true;
         }
     }
 
     @BeforeEach
     void setUp() {
-        MockitoAnnotations.openMocks(this);
         weaverEngine = new TestLaraWeaverEngine();
-        outputDir = tempDir.resolve("output").toFile();
-        sources = Arrays.asList(tempDir.resolve("source1.txt").toFile(), tempDir.resolve("source2.txt").toFile());
+        var source = tempDir.resolve("source1.txt").toFile();
+        SpecsIo.write(source, "");
+        callerSources = FileList.newInstance(source);
 
-        // Create source files
-        sources.forEach(file -> {
-            try {
-                file.createNewFile();
-            } catch (Exception e) {
-                // Ignore
-            }
-        });
-
-        // Mock FileList behavior for workspace files
-        when(mockWorkspaceFiles.getFiles()).thenReturn(sources);
-        currentWorkspaceFiles = mockWorkspaceFiles;
-
-        // Mock FileList behavior for JAR paths (empty list to avoid loading jars in
-        // tests)
-        when(mockJarPaths.iterator()).thenReturn(Arrays.<File>asList().iterator());
-
-        // Mock DataStore behavior
-        when(mockDataStore.get(LaraiKeys.OUTPUT_FOLDER)).thenReturn(outputDir);
-        when(mockDataStore.get(LaraiKeys.WORKSPACE_FOLDER)).thenAnswer(ignored -> currentWorkspaceFiles);
-        when(mockDataStore.get(LaraiKeys.JAR_PATHS)).thenReturn(mockJarPaths);
-
-        doAnswer(invocation -> {
-            currentWorkspaceFiles = invocation.getArgument(1);
-            return null;
-        }).when(mockDataStore).set(eq(LaraiKeys.WORKSPACE_FOLDER), any(FileList.class));
+        options = DataStore.newInstance(LaraiKeys.STORE_DEFINITION);
+        options.set(LaraiKeys.OUTPUT_FOLDER, tempDir.resolve("output").toFile());
+        options.set(LaraiKeys.WORKSPACE_FOLDER, callerSources);
+        weaverEngine.setData(options);
     }
 
     @Test
-    @DisplayName("run() should initialize state and call begin()")
-    void testRun_Success() {
-        // When
-        boolean result = weaverEngine.run(mockDataStore);
+    @DisplayName("run() exposes a private copy of the options and restores the caller's on end()")
+    void runUsesPrivateOptions() {
+        assertThat(weaverEngine.run(options)).isTrue();
 
-        // Then
-        assertThat(result).isTrue();
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-        assertThat(weaverEngine.getData()).isPresent();
+        var runOptions = weaverEngine.getData().orElseThrow();
+        assertThat(runOptions).isNotSameAs(options);
+        assertThat(runOptions.get(LaraiKeys.DEBUG_MODE)).isTrue();
+        assertThat(options.hasValue(LaraiKeys.DEBUG_MODE)).isFalse();
+        assertThat(weaverEngine.getLaraWeaverStateTry()).isPresent();
+
+        assertThat(weaverEngine.end()).isTrue();
+        assertThat(weaverEngine.getData()).containsSame(options);
+        assertThat(weaverEngine.getLaraWeaverStateTry()).isEmpty();
+        assertThat(weaverEngine.calls).containsExactly("begin", "close", "dispose");
+    }
+
+    @Test
+    @DisplayName("run() returns false when begin() reports failure, and keeps the session open")
+    void runReturnsBeginResult() {
+        weaverEngine.beginResult = false;
+
+        assertThat(weaverEngine.run(options)).isFalse();
         assertThat(weaverEngine.getLaraWeaverStateTry()).isPresent();
     }
 
     @Test
-    @DisplayName("run() should return false when begin() fails")
-    void testRun_BeginFails() {
-        // Given
-        weaverEngine.setBeginResult(false);
+    @DisplayName("a throwing begin() disposes the session and leaves no state behind")
+    void failedBeginDisposes() {
+        weaverEngine.beginFailure = new IllegalStateException("begin failed");
 
-        // When
-        boolean result = weaverEngine.run(mockDataStore);
+        var failure = assertThrows(IllegalStateException.class,
+                () -> weaverEngine.run(new String[] { "a.cpp" }, new String[] { "int a;" }, options));
 
-        // Then
-        assertThat(result).isFalse();
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-        assertThat(weaverEngine.getData()).isPresent(); // State should still be initialized
-    }
-
-    @Test
-    @DisplayName("getData() should return empty when state is not initialized")
-    void testGetData_NoState() {
-        // When/Then
-        assertThat(weaverEngine.getData()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("getData() should return DataStore when state is initialized")
-    void testGetData_WithState() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When
-        Optional<DataStore> data = weaverEngine.getData();
-
-        // Then
-        assertThat(data).isPresent();
-    }
-
-    @Test
-    @DisplayName("getLaraWeaverStateTry() should return empty when state is not initialized")
-    void testGetLaraWeaverStateTry_NoState() {
-        // When/Then
+        assertThat(failure).hasMessage("begin failed");
+        assertThat(weaverEngine.calls).containsExactly("begin", "dispose");
+        assertThat(weaverEngine.lastSources.getFirst().getParentFile()).doesNotExist();
         assertThat(weaverEngine.getLaraWeaverStateTry()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("getLaraWeaverStateTry() should return state when initialized")
-    void testGetLaraWeaverStateTry_WithState() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When
-        Optional<LaraWeaverState> state = weaverEngine.getLaraWeaverStateTry();
-
-        // Then
-        assertThat(state).isPresent();
-    }
-
-    @Test
-    @DisplayName("getLaraWeaverState() should throw exception when state is not initialized")
-    void testGetLaraWeaverState_NoState() {
-        // When/Then
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> {
-            weaverEngine.getLaraWeaverState();
-        });
-
-        assertThat(exception.getMessage()).contains("No LARA weaver state defined");
-    }
-
-    @Test
-    @DisplayName("getLaraWeaverState() should return state when initialized")
-    void testGetLaraWeaverState_WithState() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When/Then
-        assertThat(weaverEngine.getLaraWeaverState()).isNotNull();
-    }
-
-    @Test
-    @DisplayName("getClass() should throw exception when state is not initialized")
-    void testGetClass_NoState() {
-        // When/Then
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> {
-            weaverEngine.getClass("java.lang.String");
-        });
-
-        assertThat(exception.getMessage()).contains("No LARA weaver state defined");
-    }
-
-    @Test
-    @DisplayName("getClass() should load class when state is initialized")
-    void testGetClass_WithState() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When
-        Class<?> clazz = weaverEngine.getClass("java.lang.String");
-
-        // Then
-        assertThat(clazz).isEqualTo(String.class);
-    }
-
-    @Test
-    @DisplayName("getClass() should throw RuntimeException for non-existent class")
-    void testGetClass_ClassNotFound() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When/Then
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> {
-            weaverEngine.getClass("com.nonexistent.Class");
-        });
-
-        assertThat(exception.getMessage()).contains("Could not find class");
-        assertThat(exception.getCause()).isInstanceOf(ClassNotFoundException.class);
-    }
-
-    @Test
-    @DisplayName("end() should close the state")
-    void testEnd() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When/Then - should not throw exception (state.close() is called)
-        weaverEngine.end();
-
-        // We can't easily verify the internal state without exposing more methods
-        // but at least we can ensure end() doesn't throw an exception
-    }
-
-    @Test
-    @DisplayName("run() should handle null output directory gracefully")
-    void testRun_NullOutputDir() {
-        // Given
-        when(mockDataStore.get(LaraiKeys.OUTPUT_FOLDER)).thenReturn(null);
-
-        // When
-        boolean result = weaverEngine.run(mockDataStore);
-
-        // Then
-        assertThat(result).isTrue(); // begin() still returns true in our test implementation
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-    }
-
-    @Test
-    @DisplayName("run() should handle empty source list")
-    void testRun_EmptySources() {
-        // Given
-        when(mockWorkspaceFiles.getFiles()).thenReturn(Arrays.asList());
-
-        // When
-        boolean result = weaverEngine.run(mockDataStore);
-
-        // Then
-        assertThat(result).isTrue();
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-    }
-
-    @Test
-    @DisplayName("run(String[], String[], DataStore) should create temporary files and call run()")
-    void testRunWithFilenamesAndCodes_Success() {
-        // Given
-        String[] filenames = {"test1.lara", "test2.lara"};
-        String[] codes = {"console.log('test1');", "console.log('test2');"};
-
-        // When
-        boolean result = weaverEngine.run(filenames, codes, mockDataStore);
-
-        // Then
-        assertThat(result).isTrue();
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-        assertThat(weaverEngine.getData()).isPresent();
-
-        // Verify that WORKSPACE_FOLDER was set with the temporary files
-        verify(mockDataStore).set(eq(LaraiKeys.WORKSPACE_FOLDER), any(FileList.class));
-    }
-
-    @Test
-    @DisplayName("run(String[], String[], DataStore) should remove its temporary source folder on end")
-    void testRunWithFilenamesAndCodes_CleansTemporaryFolder() {
-        weaverEngine.run(new String[] { "nested/source.cpp" }, new String[] { "int main() {}" }, mockDataStore);
-
-        File temporarySource = weaverEngine.getLastSources().get(0);
-        File temporaryFolder = temporarySource.getParentFile();
-        assertThat(temporarySource).isFile();
-
-        weaverEngine.end();
-
-        assertThat(temporaryFolder).doesNotExist();
-    }
-
-    @Test
-    @DisplayName("run(String[], String[], DataStore) should replace an active temporary source session safely")
-    void testRunWithFilenamesAndCodes_ReplacesActiveSessionSafely() {
-        weaverEngine.run(new String[] { "first.cpp" }, new String[] { "int first;" }, mockDataStore);
-        File firstTemporaryFolder = weaverEngine.getLastSources().get(0).getParentFile();
-
-        weaverEngine.run(new String[] { "second.cpp" }, new String[] { "int second;" }, mockDataStore);
-        File secondSource = weaverEngine.getLastSources().get(0);
-
-        assertThat(firstTemporaryFolder).doesNotExist();
-        assertThat(secondSource).isFile();
-        assertThat(secondSource).hasContent("int second;");
-
-        weaverEngine.end();
-        assertThat(secondSource.getParentFile()).doesNotExist();
-    }
-
-    @Test
-    @DisplayName("run(String[], String[], DataStore) should throw exception when arrays have different lengths")
-    void testRunWithFilenamesAndCodes_MismatchedArrays() {
-        // Given
-        String[] filenames = {"test1.lara", "test2.lara"};
-        String[] codes = {"console.log('test1');"};
-
-        // When/Then
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> {
-            weaverEngine.run(filenames, codes, mockDataStore);
-        });
-
-        assertThat(exception.getMessage()).contains("Expected length of filenames and codes to be the same");
-        assertThat(exception.getMessage()).contains("2 vs 1");
-    }
-
-    @Test
-    @DisplayName("run(String[], String[], DataStore) should handle empty arrays")
-    void testRunWithFilenamesAndCodes_EmptyArrays() {
-        // Given
-        String[] filenames = {};
-        String[] codes = {};
-
-        // When
-        boolean result = weaverEngine.run(filenames, codes, mockDataStore);
-
-        // Then
-        assertThat(result).isTrue();
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-
-        // Verify that WORKSPACE_FOLDER was set with empty FileList
-        verify(mockDataStore).set(eq(LaraiKeys.WORKSPACE_FOLDER), any(FileList.class));
-    }
-
-    @Test
-    @DisplayName("run() should close previous state when called multiple times")
-    void testRun_MultipleCallsClosePreviousState() {
-        // Given - First run to initialize state
-        weaverEngine.run(mockDataStore);
-        LaraWeaverState firstState = weaverEngine.getLaraWeaverState();
-
-        // When - Second run
-        weaverEngine.run(mockDataStore);
-        LaraWeaverState secondState = weaverEngine.getLaraWeaverState();
-
-        // Then
-        assertThat(firstState).isNotSameAs(secondState);
-        assertThat(weaverEngine.getData()).isPresent();
-    }
-
-    @Test
-    @DisplayName("end() should return close() result")
-    void testEnd_ReturnsCloseResult() {
-        // Given
-        weaverEngine.run(mockDataStore);
-
-        // When
-        boolean result = weaverEngine.end();
-
-        // Then
-        assertThat(result).isTrue(); // Our test implementation returns true from close()
-    }
-
-    @Test
-    @DisplayName("end() should handle null state gracefully")
-    void testEnd_NullState() {
-        // When/Then - should not throw exception even with null state
-        boolean result = weaverEngine.end();
-        assertThat(result).isTrue();
-    }
-
-    @Test
-    @DisplayName("end() should be idempotent")
-    void testEnd_IsIdempotent() {
-        weaverEngine.run(mockDataStore);
-
-        assertThat(weaverEngine.end()).isTrue();
+        assertThat(weaverEngine.getData()).containsSame(options);
         assertThat(weaverEngine.end()).isTrue();
     }
 
     @Test
-    @DisplayName("run and end should serialize when called concurrently on one engine")
-    void testConcurrentLifecycleCalls() throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(8);
-        try {
-            var tasks = java.util.stream.IntStream.range(0, 64)
-                    .mapToObj(ignored -> (Callable<Boolean>) () -> {
-                        boolean runResult = weaverEngine.run(mockDataStore);
-                        boolean endResult = weaverEngine.end();
-                        return runResult && endResult;
-                    })
-                    .toList();
+    @DisplayName("a throwing close() still disposes the session")
+    void failedCloseDisposes() {
+        weaverEngine.run(options);
+        weaverEngine.closeFailure = new IllegalStateException("close failed");
 
-            for (var future : executor.invokeAll(tasks)) {
-                assertThat(future.get()).isTrue();
-            }
-        } finally {
-            executor.shutdownNow();
-            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
-        }
+        assertThrows(IllegalStateException.class, weaverEngine::end);
 
+        assertThat(weaverEngine.calls).containsExactly("begin", "close", "dispose");
         assertThat(weaverEngine.getLaraWeaverStateTry()).isEmpty();
+        assertThat(weaverEngine.end()).isTrue();
     }
 
     @Test
-    @DisplayName("run(String[], String[], DataStore) should create files with correct content")
-    void testRunWithFilenamesAndCodes_FileContent() {
-        // Given
-        String[] filenames = {"script.js"};
-        String[] codes = {"aspectdef MyAspect\nend"};
-
-        // When
-        weaverEngine.run(filenames, codes, mockDataStore);
-
-        // Then
-        assertThat(weaverEngine.wasBeginCalled()).isTrue();
-        
-        // Verify the DataStore was called to set the workspace folder
-        verify(mockDataStore).set(eq(LaraiKeys.WORKSPACE_FOLDER), any(FileList.class));
+    @DisplayName("end() is idempotent and safe without a session")
+    void endIsIdempotent() {
+        assertThat(weaverEngine.end()).isTrue();
+        weaverEngine.run(options);
+        assertThat(weaverEngine.end()).isTrue();
+        assertThat(weaverEngine.end()).isTrue();
+        assertThat(weaverEngine.calls).containsExactly("begin", "close", "dispose");
     }
 
     @Test
-    @DisplayName("State should be properly managed across multiple operations")
-    void testStateManagement() {
-        // Initially no state
-        assertThat(weaverEngine.getData()).isEmpty();
-        assertThat(weaverEngine.getLaraWeaverStateTry()).isEmpty();
+    @DisplayName("run(filenames, codes) writes sources to a session folder without touching caller options")
+    void temporarySourcesBelongToTheSession() {
+        weaverEngine.run(new String[] { "nested/source.cpp" }, new String[] { "int main() {}" }, options);
 
-        // After run, state should be present
-        weaverEngine.run(mockDataStore);
-        assertThat(weaverEngine.getData()).isPresent();
-        assertThat(weaverEngine.getLaraWeaverStateTry()).isPresent();
+        File temporarySource = weaverEngine.lastSources.getFirst();
+        assertThat(temporarySource).hasName("source.cpp").hasContent("int main() {}");
+        assertThat(options.get(LaraiKeys.WORKSPACE_FOLDER)).isEqualTo(callerSources);
 
-        // After end, we can't easily test state cleanup without exposing internals,
-        // but at least verify end() doesn't throw
+        weaverEngine.end();
+        assertThat(temporarySource.getParentFile()).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("starting a new session ends the previous one first")
+    void newRunReplacesActiveSession() {
+        weaverEngine.run(new String[] { "first.cpp" }, new String[] { "int first;" }, options);
+        File firstFolder = weaverEngine.lastSources.getFirst().getParentFile();
+        var firstState = weaverEngine.getLaraWeaverState();
+
+        weaverEngine.run(new String[] { "second.cpp" }, new String[] { "int second;" }, options);
+
+        assertThat(firstFolder).doesNotExist();
+        assertThat(weaverEngine.getLaraWeaverState()).isNotSameAs(firstState);
+        assertThat(weaverEngine.calls).containsExactly("begin", "close", "dispose", "begin");
         weaverEngine.end();
     }
 
     @Test
-    @DisplayName("run() should handle DataStore retrieval exceptions gracefully")
-    void testRun_DataStoreExceptions() {
-        // Given - Mock DataStore to throw exception
-        when(mockDataStore.get(LaraiKeys.WORKSPACE_FOLDER))
-            .thenThrow(new RuntimeException("DataStore access failed"));
+    @DisplayName("run(filenames, codes) rejects mismatched arrays and unusable names")
+    void rejectsInvalidSources() {
+        var mismatch = assertThrows(RuntimeException.class,
+                () -> weaverEngine.run(new String[] { "a", "b" }, new String[] { "x" }, options));
+        assertThat(mismatch.getMessage()).contains("2 vs 1");
 
-        // When/Then
-        assertThrows(RuntimeException.class, () -> {
-            weaverEngine.run(mockDataStore);
-        });
+        assertThrows(RuntimeException.class,
+                () -> weaverEngine.run(new String[] { ".." }, new String[] { "x" }, options));
+        assertThat(weaverEngine.calls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("getClass() loads through the session class loader")
+    void getClassUsesSessionState() {
+        var noSession = assertThrows(RuntimeException.class, () -> weaverEngine.getClass("java.lang.String"));
+        assertThat(noSession.getMessage()).contains("No LARA weaver state defined");
+
+        weaverEngine.run(options);
+        assertThat(weaverEngine.getClass("java.lang.String")).isEqualTo(String.class);
+        var missing = assertThrows(RuntimeException.class, () -> weaverEngine.getClass("com.nonexistent.Class"));
+        assertThat(missing.getCause()).isInstanceOf(ClassNotFoundException.class);
     }
 }

@@ -1,7 +1,6 @@
 import type { ChildProcess } from "child_process";
 import { vi } from "vitest";
 import {
-  ChildProcessRegistry,
   addActiveChildProcess,
   handleExit,
   getActiveChildProcesses,
@@ -59,78 +58,6 @@ describe("ChildProcessHandling", () => {
       expect(childProcessOnceSpy2).toHaveBeenCalledTimes(1);
 
       vi.restoreAllMocks();
-    });
-
-    it("should close children from every registered launcher", async () => {
-      const firstRegistry = new ChildProcessRegistry();
-      const secondRegistry = new ChildProcessRegistry();
-      let firstOnceCount = 0;
-      let secondOnceCount = 0;
-      const firstChild = {
-        pid: 801,
-        exitCode: null,
-        kill: vi.fn(),
-        once: vi.fn((_event: string, callback: () => void) => {
-          firstOnceCount++;
-          if (firstOnceCount === 2) {
-            callback();
-          }
-        }),
-      } as unknown as ChildProcess;
-      const secondChild = {
-        pid: 802,
-        exitCode: null,
-        kill: vi.fn(),
-        once: vi.fn((_event: string, callback: () => void) => {
-          secondOnceCount++;
-          if (secondOnceCount === 2) {
-            callback();
-          }
-        }),
-      } as unknown as ChildProcess;
-
-      firstRegistry.addActiveChildProcess(firstChild);
-      secondRegistry.addActiveChildProcess(secondChild);
-      await handleExit(false);
-
-      expect(firstChild.kill).toHaveBeenCalledTimes(1);
-      expect(secondChild.kill).toHaveBeenCalledTimes(1);
-
-      firstRegistry.dispose();
-      secondRegistry.dispose();
-    });
-
-    it("should close only the children owned by a registry when a launcher replaces work", async () => {
-      const firstRegistry = new ChildProcessRegistry();
-      const secondRegistry = new ChildProcessRegistry();
-      let firstExitListenerCount = 0;
-      const firstChild = {
-        pid: 789,
-        exitCode: null,
-        kill: vi.fn(),
-        once: vi.fn((event: string, callback: () => void) => {
-          firstExitListenerCount++;
-          if (event === "exit" && firstExitListenerCount === 2) {
-            callback();
-          }
-        }),
-      } as unknown as ChildProcess;
-      const secondChild = {
-        pid: 790,
-        exitCode: null,
-        kill: vi.fn(),
-        once: vi.fn(),
-      } as unknown as ChildProcess;
-
-      firstRegistry.addActiveChildProcess(firstChild);
-      secondRegistry.addActiveChildProcess(secondChild);
-      await firstRegistry.closeAll();
-
-      expect(firstChild.kill).toHaveBeenCalledTimes(1);
-      expect(secondChild.kill).not.toHaveBeenCalled();
-
-      firstRegistry.dispose();
-      secondRegistry.dispose();
     });
   });
 });

@@ -27,162 +27,147 @@ import org.suikasoft.jOptions.Interfaces.DataStore;
 
 import pt.up.fe.specs.util.SpecsIo;
 
+/**
+ * Base class for LARA weavers.
+ * <p>
+ * An engine hosts at most one session at a time: {@link #run(DataStore)} opens it and {@link #end()} closes it.
+ * Each session works on a private copy of the caller's options, so values derived during a session (temporary
+ * sources, inferred settings) never leak into the caller's DataStore or into the next session. Every resource
+ * acquired by a session is released through {@link #dispose()}, whether the session ends normally or
+ * {@link #begin(List, File, DataStore)} fails.
+ * <p>
+ * Engines are confined to the caller that drives them. Independent sessions use independent engines.
+ */
 public abstract class LaraWeaverEngine extends WeaverEngine {
-    private LaraWeaverState state;
     protected DataStore dataStore;
-    private boolean running;
-    private SourceWorkspace temporaryWorkspace;
+    private Session session;
 
-    private record SourceWorkspace(DataStore store, File folder, FileList files, FileList previousFiles)
-            implements AutoCloseable {
+    /** Resources owned by the active session. */
+    private final class Session implements AutoCloseable {
+        private final DataStore callerOptions;
+        private final File sourceFolder;
+        private LaraWeaverState state;
+
+        private Session(DataStore callerOptions, File sourceFolder) {
+            this.callerOptions = callerOptions;
+            this.sourceFolder = sourceFolder;
+        }
+
         @Override
         public void close() {
-            try {
-                if (store.get(LaraiKeys.WORKSPACE_FOLDER.getName()) == files) {
-                    if (previousFiles == null) {
-                        store.remove(LaraiKeys.WORKSPACE_FOLDER);
-                    } else {
-                        store.set(LaraiKeys.WORKSPACE_FOLDER, previousFiles);
-                    }
-                }
+            try (var ignored = state) {
+                dispose();
             } finally {
-                SpecsIo.deleteTempDirectory(folder);
+                setEventTrigger(null);
+                dataStore = callerOptions;
+                if (sourceFolder != null) {
+                    SpecsIo.deleteTempDirectory(sourceFolder);
+                }
             }
         }
     }
 
-    public LaraWeaverEngine() {
-        state = null;
-        dataStore = null;
-        running = false;
-    }
-
     @Override
-    public synchronized boolean run(DataStore dataStore) {
-        // FIXME: This should not be necessary, as run/begin() already receives the sources list. We have 2 sources of truth.
-        List<File> sources = dataStore.get(LaraiKeys.WORKSPACE_FOLDER).getFiles();
-        File outputDir = dataStore.get(LaraiKeys.OUTPUT_FOLDER);
-
-        return run(sources, outputDir, dataStore);
+    public boolean run(DataStore options) {
+        return start(options, copyOptions(options), null);
     }
 
     /**
-     * Overload that creates temporary files, to ease integration with JS.
-     *
+     * Overload that writes the given sources to a temporary folder owned by the session, to ease integration with
+     * JS. Only the file name of each entry is used.
      */
-    public synchronized boolean run(String[] filenames, String[] codes, DataStore dataStore) {
-
+    public boolean run(String[] filenames, String[] codes, DataStore options) {
         if (filenames.length != codes.length) {
             throw new RuntimeException("Expected length of filenames and codes to be the same: " + filenames.length
                     + " vs " + codes.length);
         }
 
-        // Create files in temporary folder
+        end();
+
+        var sourceFolder = SpecsIo.newRandomFolder();
         var files = new ArrayList<File>();
-        var tempFolder = SpecsIo.newRandomFolder();
-        SourceWorkspace workspace = null;
         try {
             for (int i = 0; i < filenames.length; i++) {
-                var sourceFilename = filenames[i];
-                var filename = sourceFilename == null
-                        ? null
-                        : Path.of(sourceFilename.replace('\\', '/')).getFileName();
-                if (filename == null || filename.toString().isBlank()
-                        || filename.toString().equals(".") || filename.toString().equals("..")) {
-                    throw new RuntimeException("Expected a non-empty source filename at index " + i);
-                }
-
-                var tempFile = new File(tempFolder, filename.toString());
-                SpecsIo.write(tempFile, codes[i]);
-                files.add(tempFile);
+                var file = new File(sourceFolder, sourceFilename(filenames[i], i));
+                SpecsIo.write(file, codes[i]);
+                files.add(file);
             }
-
-            if (running) {
-                end();
-            }
-
-            var sourceFiles = FileList.newInstance(files);
-            var previousFiles = dataStore.hasValue(LaraiKeys.WORKSPACE_FOLDER)
-                    ? (FileList) dataStore.get(LaraiKeys.WORKSPACE_FOLDER.getName())
-                    : null;
-            workspace = new SourceWorkspace(dataStore, tempFolder, sourceFiles, previousFiles);
-            dataStore.set(LaraiKeys.WORKSPACE_FOLDER, sourceFiles);
-            boolean result = run(dataStore);
-            temporaryWorkspace = workspace;
-            return result;
         } catch (RuntimeException | Error failure) {
-            try {
-                if (workspace == null) {
-                    SpecsIo.deleteTempDirectory(tempFolder);
-                } else {
-                    workspace.close();
-                }
-            } catch (RuntimeException | Error cleanupError) {
-                failure.addSuppressed(cleanupError);
-            }
+            SpecsIo.deleteTempDirectory(sourceFolder);
             throw failure;
         }
+
+        var runOptions = copyOptions(options);
+        runOptions.set(LaraiKeys.WORKSPACE_FOLDER, FileList.newInstance(files));
+        return start(options, runOptions, sourceFolder);
     }
 
-    private boolean run(List<File> sources, File outputDir, DataStore dataStore) {
-        // Initialize state
-        if (running) {
-            end(); // Close previous state
+    private static String sourceFilename(String filename, int index) {
+        var name = filename == null ? null : Path.of(filename.replace('\\', '/')).getFileName();
+        if (name == null || name.toString().isBlank() || name.toString().equals(".")
+                || name.toString().equals("..")) {
+            throw new RuntimeException("Expected a non-empty source filename at index " + index);
         }
-        state = new LaraWeaverState(dataStore);
-        setData(dataStore);
+        return name.toString();
+    }
 
+    /** Shallow copy that keeps every value, including keys outside the store definition. */
+    private static DataStore copyOptions(DataStore options) {
+        var copy = options.getStoreDefinitionTry()
+                .map(definition -> DataStore.newInstance(definition, options.isClosed()))
+                .orElseGet(() -> DataStore.newInstance(options.getName()));
+        return copy.addAll(options);
+    }
+
+    private boolean start(DataStore callerOptions, DataStore runOptions, File sourceFolder) {
+        end();
+
+        var newSession = new Session(callerOptions, sourceFolder);
+        session = newSession;
         try {
+            List<File> sources = runOptions.get(LaraiKeys.WORKSPACE_FOLDER).getFiles();
+            File outputDir = runOptions.get(LaraiKeys.OUTPUT_FOLDER);
+
+            newSession.state = new LaraWeaverState(runOptions);
+            setData(runOptions);
+
             var eventTrigger = new EventTrigger();
             eventTrigger.registerReceivers(getGears());
             setEventTrigger(eventTrigger);
 
-            var result = begin(sources, outputDir, dataStore);
-            running = true;
-            return result;
+            return begin(sources, outputDir, runOptions);
         } catch (RuntimeException | Error failure) {
+            session = null;
             try {
-                state.close();
-            } catch (RuntimeException | Error cleanupError) {
-                failure.addSuppressed(cleanupError);
-            } finally {
-                state = null;
-                setEventTrigger(null);
-            }
-
-            try {
-                onBeginFailure();
-            } catch (RuntimeException | Error cleanupError) {
-                failure.addSuppressed(cleanupError);
+                newSession.close();
+            } catch (RuntimeException | Error cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
             }
             throw failure;
         }
     }
 
-    /** Discards subclass-owned resources after failed initialization. */
-    protected void onBeginFailure() {
-    }
-
     /**
-     * Closes the weaver and ends execution.
+     * Finishes the active session with {@link #close()} and releases its resources. Does nothing when no session is
+     * active.
      */
-    public synchronized boolean end() {
-        if (!running && state == null && temporaryWorkspace == null) {
+    public boolean end() {
+        var activeSession = session;
+        if (activeSession == null) {
             return true;
         }
 
-        try (var workspace = temporaryWorkspace) {
-            if (state != null) {
-                state.close();
-            }
-
+        session = null;
+        try (activeSession) {
             return close();
-        } finally {
-            state = null;
-            running = false;
-            temporaryWorkspace = null;
-            setEventTrigger(null);
         }
+    }
+
+    /**
+     * Releases resources acquired by the session. Called once per session, after {@link #close()} on a normal end
+     * and directly when {@link #begin(List, File, DataStore)} fails.
+     */
+    protected void dispose() {
     }
 
     @Override
@@ -196,7 +181,7 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
     }
 
     public Optional<LaraWeaverState> getLaraWeaverStateTry() {
-        return Optional.ofNullable(state);
+        return Optional.ofNullable(session).map(active -> active.state);
     }
 
     public LaraWeaverState getLaraWeaverState() {
@@ -214,7 +199,8 @@ public abstract class LaraWeaverEngine extends WeaverEngine {
     protected abstract boolean begin(List<File> sources, File outputDir, DataStore dataStore);
 
     /**
-     * Closes the weaver and specifies the output directory location if the weaver generates new file(s)
+     * Finishes a session that started successfully, e.g. by validating and writing the woven code.
+     * {@link #dispose()} runs afterwards even if this method fails.
      *
      * @return if close was successful
      */

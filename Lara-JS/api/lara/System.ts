@@ -3,7 +3,9 @@ import Platforms from "./Platforms.ts";
 import { info } from "./core/LaraCore.ts";
 import JavaTypes, { type JavaClasses } from "./util/JavaTypes.ts";
 import TimeUnits, { TimerUnit } from "./util/TimeUnits.ts";
-import { getExecutionContext } from "./util/ExecutionContext.ts";
+import { ExecutionLocal } from "./util/ExecutionContext.ts";
+
+const defaultPrintToConsole = new ExecutionLocal(() => true);
 
 export default class System {
   static getExecutableFile(
@@ -61,23 +63,12 @@ export default class System {
   /**
    * Controls whether by default, if the execution of commands should print the output to the console
    **/
-  private static compatibilityDefaultPrintToConsole = true;
-
   static get defaultPrintToConsole(): boolean {
-    const context = getExecutionContext();
-    return context === undefined
-      ? System.compatibilityDefaultPrintToConsole
-      : context.defaultPrintToConsole ?? true;
+    return defaultPrintToConsole.get();
   }
 
   static set defaultPrintToConsole(value: boolean) {
-    const context = getExecutionContext();
-    if (context === undefined) {
-      System.compatibilityDefaultPrintToConsole = value;
-      return;
-    }
-
-    context.defaultPrintToConsole = value;
+    defaultPrintToConsole.set(value);
   }
 
   /**

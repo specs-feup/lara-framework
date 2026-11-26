@@ -1,4 +1,4 @@
-import { getExecutionContext } from "./ExecutionContext.ts";
+import { ExecutionLocal } from "./ExecutionContext.ts";
 
 export class IdGeneratorClass {
   readonly idCounter = new Map<string, number>();
@@ -8,37 +8,23 @@ export class IdGeneratorClass {
     this.idCounter.set(key, nextId + 1);
     return `${key}${nextId}`;
   }
-
-  reset(): void {
-    this.idCounter.clear();
-  }
 }
 
-const defaultIdGenerator = new IdGeneratorClass();
+const generators = new ExecutionLocal(() => new IdGeneratorClass());
 
 /**
- * Compatibility facade for the historical singleton. Weaver executions get a
- * private generator automatically; callers outside an execution keep the old
- * process-wide behavior.
+ * Generator of the current execution, so concurrent executions number their ids independently.
  */
-class ContextualIdGenerator {
-  private get current(): IdGeneratorClass {
-    return getExecutionContext()?.idGenerator ?? defaultIdGenerator;
-  }
-
+class CurrentIdGenerator {
   get idCounter(): Map<string, number> {
-    return this.current.idCounter;
+    return generators.get().idCounter;
   }
 
-  next(key = "") {
-    return this.current.next(key);
-  }
-
-  reset(): void {
-    this.current.reset();
+  next(key = ""): string {
+    return generators.get().next(key);
   }
 }
 
-const IdGenerator = new ContextualIdGenerator();
+const IdGenerator = new CurrentIdGenerator();
 
 export default IdGenerator;

@@ -1,9 +1,5 @@
 import IdGenerator, { IdGeneratorClass } from "./IdGenerator.ts";
-import {
-  createExecutionContext,
-  runWithExecutionContext,
-} from "./ExecutionContext.ts";
-import { getCurrentWeaverContext } from "../../../code/WeaverContext.ts";
+import { LaraExecution } from "./ExecutionContext.ts";
 
 describe("IdGenerator", () => {
   afterEach(() => {
@@ -18,23 +14,19 @@ describe("IdGenerator", () => {
       expect(id2).toBe("test1");
     });
 
-    it("binds the compatibility facade to the default Weaver context", () => {
-      const weaverContext = getCurrentWeaverContext();
-
-      expect(IdGenerator.idCounter).toBe(
-        weaverContext.execution.idGenerator.idCounter,
-      );
+    it("keeps the default session's counters apart from an explicit execution", async () => {
+      expect(IdGenerator.next("scoped")).toBe("scoped0");
+      const inner = await new LaraExecution().run(async () => IdGenerator.next("scoped"));
+      expect(inner).toBe("scoped0");
+      expect(IdGenerator.next("scoped")).toBe("scoped1");
     });
 
     it("keeps the compatibility facade isolated across interleaved contexts", async () => {
-      const contexts = [
-        createExecutionContext(new IdGeneratorClass()),
-        createExecutionContext(new IdGeneratorClass()),
-      ];
+      const contexts = [new LaraExecution(), new LaraExecution()];
 
       const results = await Promise.all(
         contexts.map((context) =>
-          runWithExecutionContext(context, async () => {
+          context.run(async () => {
             const ids = [IdGenerator.next("parallel")];
             await new Promise<void>((resolve) => setImmediate(resolve));
             ids.push(IdGenerator.next("parallel"));

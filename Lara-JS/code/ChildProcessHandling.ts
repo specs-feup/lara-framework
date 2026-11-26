@@ -3,93 +3,39 @@ import { ChildProcess } from "child_process";
 
 const debug = Debug("ChildProcessHandling");
 
-const registries = new Set<ChildProcessRegistry>();
+/** Every live child of this process, killed when the process is told to terminate. */
+const activeChildProcesses: Record<number, ChildProcess> = {};
 let terminationSignalsInstalled = false;
 
-export class ChildProcessRegistry {
-  private readonly activeChildProcesses: Record<number, ChildProcess> = {};
-  private readonly closingChildProcesses = new Set<number>();
-
-  public constructor() {
-    registries.add(this);
-  }
-
-  public getActiveChildProcesses(): Record<number, ChildProcess> {
-    return this.activeChildProcesses;
-  }
-
-  public getActiveChildProcess(): ChildProcess | undefined {
-    return Object.values(this.activeChildProcesses).find(
-      (child) => child.exitCode === null,
-    );
-  }
-
-  public addActiveChildProcess(child: ChildProcess): void {
-    if (child.pid === undefined) {
-      throw new Error("Child process doesn't have a pid");
-    }
-
-    const pid = child.pid;
-    registries.add(this);
-    this.activeChildProcesses[pid] = child;
-
-    child.once("exit", () => {
-      if (this.activeChildProcesses[pid] === child) {
-        delete this.activeChildProcesses[pid];
-        this.closingChildProcesses.delete(pid);
-        if (Object.keys(this.activeChildProcesses).length === 0) {
-          registries.delete(this);
-        }
-      }
-    });
-  }
-
-  public async closeAll(): Promise<void> {
-    const closingChildren = Object.entries(this.activeChildProcesses).map(
-      ([pid, child]) => {
-        const numericPid = Number(pid);
-        if (this.closingChildProcesses.has(numericPid)) {
-          return Promise.resolve();
-        }
-
-        if (child.exitCode !== null && child.exitCode !== undefined) {
-          delete this.activeChildProcesses[numericPid];
-          return Promise.resolve();
-        }
-
-        this.closingChildProcesses.add(numericPid);
-        return new Promise<void>((resolve) => {
-          child.once("exit", () => resolve());
-          child.kill();
-        });
-      },
-    );
-
-    await Promise.all(closingChildren);
-
-    if (Object.keys(this.activeChildProcesses).length === 0) {
-      registries.delete(this);
-    }
-  }
-
-  public dispose(): void {
-    registries.delete(this);
-  }
+export function getActiveChildProcesses(): typeof activeChildProcesses {
+  return activeChildProcesses;
 }
 
-const defaultRegistry = new ChildProcessRegistry();
+export function addActiveChildProcess(child: ChildProcess) {
+  if (child.pid === undefined) {
+    throw new Error("Child process doesn't have a pid");
+  }
+  const pid = child.pid;
 
-export function getActiveChildProcesses(): Record<number, ChildProcess> {
-  return defaultRegistry.getActiveChildProcesses();
-}
+  activeChildProcesses[pid] = child;
 
-export function addActiveChildProcess(child: ChildProcess): void {
-  defaultRegistry.addActiveChildProcess(child);
+  // Listen for the 'exit' event of the child process
+  child.once("exit", () => {
+    delete activeChildProcesses[pid];
+  });
 }
 
 export async function handleExit(exitProcess = true): Promise<void> {
+  const closingChildren = Object.values(activeChildProcesses).map(
+    (child) =>
+      new Promise<void>((resolve) => {
+        child.once("exit", () => resolve());
+        child.kill();
+      }),
+  );
+
   try {
-    await Promise.all([...registries].map((registry) => registry.closeAll()));
+    await Promise.all(closingChildren);
     debug("Closed all child processes");
     if (exitProcess) {
       process.exit();
@@ -99,19 +45,21 @@ export async function handleExit(exitProcess = true): Promise<void> {
   }
 }
 
-function handleUncaughtException(): void {
-  void handleExit();
-}
-
+/** Installs the handlers once per process, however many launchers exist. */
 export function listenForTerminationSignals(): void {
   if (terminationSignalsInstalled) {
     return;
   }
-
   terminationSignalsInstalled = true;
-  process.on("SIGINT", handleExit);
-  process.on("SIGTERM", handleExit);
-  process.on("SIGQUIT", handleExit);
-  process.on("uncaughtException", handleUncaughtException);
-  process.on("unhandledRejection", handleUncaughtException);
+
+  const exit = () => void handleExit();
+  for (const event of [
+    "SIGINT",
+    "SIGTERM",
+    "SIGQUIT",
+    "uncaughtException",
+    "unhandledRejection",
+  ] as const) {
+    process.on(event, exit);
+  }
 }

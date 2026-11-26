@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,15 +5,10 @@ import java from "java";
 import type WeaverMessageFromLauncher from "./WeaverMessageFromLauncher.ts";
 import type WeaverConfiguration from "./WeaverConfiguration.ts";
 import {
-  createExecutionContext,
-  enterExecutionContext,
-  runWithExecutionContext,
-  setDefaultExecutionContext,
-  type LaraExecutionContext,
+  currentExecution,
+  LaraExecution,
+  setDefaultExecution,
 } from "../api/lara/util/ExecutionContext.ts";
-import IdGenerator, {
-  IdGeneratorClass,
-} from "../api/lara/util/IdGenerator.ts";
 import type { JavaClasses } from "../api/lara/util/JavaTypes.ts";
 
 java.asyncOptions = {
@@ -23,11 +17,18 @@ java.asyncOptions = {
   promiseSuffix: "P",
 };
 
-export class WeaverContext {
+/**
+ * One weaver session: a Java engine, the options it runs with, and the Lara state of the
+ * scripts that use it. A session is a {@link LaraExecution}, so inside `run()` the static Lara
+ * API resolves to this session's engine and state.
+ *
+ * Sessions in one process share the JVM and its classpath. Each session must run in its own
+ * engine; the engine copies `datastore` when a run starts, so later changes apply to the next run.
+ */
+export class WeaverContext extends LaraExecution {
   public readonly javaWeaver: JavaClasses.WeaverEngine;
   public readonly datastore: JavaClasses.DataStore;
   public readonly config: WeaverConfiguration;
-  public readonly execution: LaraExecutionContext;
 
   private started = false;
   private closed = false;
@@ -37,41 +38,36 @@ export class WeaverContext {
     datastore: JavaClasses.DataStore,
     config: WeaverConfiguration,
   ) {
+    super();
     this.javaWeaver = javaWeaver;
     this.datastore = datastore;
     this.config = config;
-    this.execution = createExecutionContext(new IdGeneratorClass());
   }
 
+  /** Starts a run over the sources configured in `datastore`. */
   public start(): void {
     this.assertOpen();
-    this.javaWeaver.run(this.datastore);
     this.started = true;
+    this.javaWeaver.run(this.datastore);
   }
 
+  /** Starts a run over in-memory sources, written to a folder the run owns. */
   public runSources(fileNames: string[], sourceCodes: string[]): void {
     this.assertOpen();
-    this.javaWeaver.run(fileNames, sourceCodes, this.datastore);
     this.started = true;
+    this.javaWeaver.run(fileNames, sourceCodes, this.datastore);
   }
 
+  /** Ends the active run, if any, and closes the session. Idempotent. */
   public shutdown(): void {
     if (this.closed) {
       return;
     }
 
-    try {
-      if (this.started) {
-        this.javaWeaver.end();
-      }
-    } finally {
-      this.started = false;
-      this.closed = true;
+    this.closed = true;
+    if (this.started) {
+      this.javaWeaver.end();
     }
-  }
-
-  public isStarted(): boolean {
-    return this.started;
   }
 
   public isClosed(): boolean {
@@ -85,21 +81,17 @@ export class WeaverContext {
   }
 }
 
-const activeContext = new AsyncLocalStorage<WeaverContext>();
 let defaultContext: WeaverContext | undefined;
-
-type CompatibilityGlobal = {
-  javaWeaver: JavaClasses.WeaverEngine;
-};
-
-let compatibilityFallback: CompatibilityGlobal | undefined;
-let compatibilityGlobalInstalled = false;
 
 let javaEnvironmentPromise: Promise<void> | undefined;
 let javaEnvironmentJars: string[] = [];
 
+/**
+ * The session of the caller: the one whose `run()` is active, else the launcher's default.
+ */
 export function getCurrentWeaverContext(): WeaverContext {
-  const context = activeContext.getStore() ?? defaultContext;
+  const execution = currentExecution();
+  const context = execution instanceof WeaverContext ? execution : defaultContext;
   if (context === undefined) {
     throw new Error(
       "No active Weaver context. Start a weaver before using the Lara API.",
@@ -109,6 +101,10 @@ export function getCurrentWeaverContext(): WeaverContext {
   return context;
 }
 
+/**
+ * Makes `context` the session seen outside any `run()`. There is at most one open default;
+ * further sessions must be created with `Weaver.createContext()`.
+ */
 export function setDefaultWeaverContext(
   context: WeaverContext | undefined,
 ): void {
@@ -124,68 +120,13 @@ export function setDefaultWeaverContext(
   }
 
   defaultContext = context;
-  setDefaultExecutionContext(context?.execution);
-  setCompatibilityGlobal(context);
+  setDefaultExecution(context);
 }
 
 export function clearDefaultWeaverContext(context: WeaverContext): void {
   if (defaultContext === context) {
     setDefaultWeaverContext(undefined);
   }
-}
-
-export function runWithWeaverContext<T>(
-  context: WeaverContext,
-  callback: () => T,
-): T {
-  return activeContext.run(context, () =>
-    runWithExecutionContext(context.execution, callback),
-  );
-}
-
-export function enterWeaverContext(context: WeaverContext): void {
-  activeContext.enterWith(context);
-  enterExecutionContext(context.execution);
-}
-
-function setCompatibilityGlobal(context: WeaverContext | undefined): void {
-  // Kept for consumers that used the old internal escape hatch. Resolve reads
-  // through the same context as the public static API, so old consumers do not
-  // accidentally observe the last-created Weaver during interleaved runs.
-  compatibilityFallback =
-    context === undefined ? undefined : { javaWeaver: context.javaWeaver };
-
-  if (compatibilityGlobalInstalled) {
-    return;
-  }
-
-  const globalObject = globalThis as typeof globalThis & {
-    __hidden?: CompatibilityGlobal;
-  };
-  const existingDescriptor = Object.getOwnPropertyDescriptor(
-    globalObject,
-    "__hidden",
-  );
-
-  if (existingDescriptor?.configurable === false) {
-    globalObject.__hidden = compatibilityFallback;
-    return;
-  }
-
-  Object.defineProperty(globalObject, "__hidden", {
-    configurable: true,
-    enumerable: existingDescriptor?.enumerable ?? false,
-    get(): CompatibilityGlobal | undefined {
-      const currentContext = activeContext.getStore() ?? defaultContext;
-      return currentContext === undefined
-        ? compatibilityFallback
-        : { javaWeaver: currentContext.javaWeaver };
-    },
-    set(value: CompatibilityGlobal | undefined): void {
-      compatibilityFallback = value;
-    },
-  });
-  compatibilityGlobalInstalled = true;
 }
 
 export async function createWeaverContext(
@@ -201,7 +142,8 @@ export async function createWeaverContext(
   const datastore = await createDataStore(javaWeaver, args);
   const context = new WeaverContext(javaWeaver, datastore, config);
 
-  await runWithWeaverContext(context, async () => {
+  // Side-effect modules load once per process, but configure every session
+  await context.run(async () => {
     for (const specifier of config.importForSideEffects ?? []) {
       const imported = (await import(specifier)) as {
         configureWeaver?: (
@@ -335,12 +277,4 @@ function findJarFiles(sourceDir: string): string[] {
     .filter((entry): entry is string => entry.endsWith(".jar"))
     .map((entry) => path.resolve(sourceDir, entry))
     .sort();
-}
-
-/**
- * Resets the fallback JavaScript singleton state used outside a Weaver
- * context. This is mainly useful for test-process teardown.
- */
-export function resetDefaultExecutionState(): void {
-  IdGenerator.reset();
 }

@@ -3,11 +3,7 @@ import {
   registerJoinpointMapper,
   wrapJoinPoint,
 } from "./LaraJoinPoint.ts";
-import {
-  createExecutionContext,
-  runWithExecutionContext,
-} from "./lara/util/ExecutionContext.ts";
-import { IdGeneratorClass } from "./lara/util/IdGenerator.ts";
+import { LaraExecution } from "./lara/util/ExecutionContext.ts";
 import JavaTypes from "./lara/util/JavaTypes.ts";
 
 // wrapJoinPoint on values that are not join points. Join points are covered by
@@ -23,8 +19,7 @@ const Month = JavaTypes.getType("java.time.Month");
 
 describe("wrapJoinPoint", () => {
   aroundEach(async (runTest) => {
-    const context = createExecutionContext(new IdGeneratorClass());
-    await runWithExecutionContext(context, async () => {
+    await new LaraExecution().run(async () => {
       clearJoinpointMappers();
       registerJoinpointMapper({});
       await runTest();

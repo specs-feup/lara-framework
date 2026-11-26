@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * Base runtime state of a LaraWeaverEngine
  */
-public class LaraWeaverState {
+public class LaraWeaverState implements AutoCloseable {
 
     private URLClassLoader classLoader;
 
@@ -66,6 +66,7 @@ public class LaraWeaverState {
         return jarFiles;
     }
 
+    @Override
     public void close() {
         if (classLoader != null) {
             try {

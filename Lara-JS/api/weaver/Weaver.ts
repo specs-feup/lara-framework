@@ -10,33 +10,27 @@ import WeaverOptions from "./WeaverOptions.ts";
 import type WeaverMessageFromLauncher from "../../code/WeaverMessageFromLauncher.ts";
 import {
   createWeaverContext,
-  enterWeaverContext,
   getCurrentWeaverContext,
-  runWithWeaverContext,
   type WeaverContext,
 } from "../../code/WeaverContext.ts";
-import { getExecutionContext } from "../lara/util/ExecutionContext.ts";
+import { ExecutionLocal } from "../lara/util/ExecutionContext.ts";
 
 /**
  * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
  */
-let usingLaraCommonLanguage = false;
+const usingLaraCommonLanguage = new ExecutionLocal(() => false);
 
 /**
  * @internal Lara Common Language dirty hack. IMPROPER USAGE WILL BREAK THE WHOLE WEAVER!
+ * Applies to the current execution only.
  */
 export function setUsingLaraCommonLanguage(value: boolean = false) {
-  const executionContext = getExecutionContext();
-  if (executionContext === undefined) {
-    usingLaraCommonLanguage = value;
-    return;
-  }
-
-  executionContext.usingLaraCommonLanguage = value;
+  usingLaraCommonLanguage.set(value);
 }
 
-function isUsingLaraCommonLanguage(): boolean {
-  return getExecutionContext()?.usingLaraCommonLanguage ?? usingLaraCommonLanguage;
+/** @internal */
+export function isUsingLaraCommonLanguage(): boolean {
+  return usingLaraCommonLanguage.get();
 }
 
 /**
@@ -55,18 +49,14 @@ export default class Weaver {
     return getCurrentWeaverContext().javaWeaver;
   }
 
+  /**
+   * Creates an independent session of the current weaver, with its own Java engine, options
+   * and Lara state. Use `context.run()` to route the static API to it.
+   */
   static async createContext(
     args: WeaverMessageFromLauncher["args"] = { _: [], $0: "" },
   ): Promise<WeaverContext> {
     return createWeaverContext(getCurrentWeaverContext().config, args);
-  }
-
-  static enterContext(context: WeaverContext): void {
-    enterWeaverContext(context);
-  }
-
-  static runWithContext<T>(context: WeaverContext, callback: () => T): T {
-    return runWithWeaverContext(context, callback);
   }
 
   static writeCode(outputFolder: unknown) {

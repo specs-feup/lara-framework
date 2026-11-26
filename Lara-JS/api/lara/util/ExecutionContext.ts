@@ -1,68 +1,61 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { IdGeneratorClass } from "./IdGenerator.ts";
-import type JoinPoints from "../../weaver/JoinPoints.ts";
-import type { JoinpointMapper } from "../../LaraJoinPoint.ts";
 
 /**
- * State that belongs to one logical weaver execution.
+ * Identity of one logical Lara execution.
  *
- * The public Lara API is intentionally static for compatibility. The runtime
- * uses this context to give those static helpers per-execution state when
- * several tests are active in the same Node process.
+ * The public Lara API is static. Modules that keep mutable state declare it as an
+ * {@link ExecutionLocal}, so every execution sees its own copy, including concurrent
+ * executions that interleave across `await`s in one process. A `WeaverContext` is an
+ * execution; plain executions are useful for code that needs isolated state without a weaver.
  */
-export interface LaraExecutionContext {
-  readonly idGenerator: IdGeneratorClass;
-  readonly messagesSet: Set<string>;
-  joinpointMappers?: JoinpointMapper[];
-  selectorJoinPointsClass?: typeof JoinPoints;
-  usingLaraCommonLanguage: boolean;
-  customPlatform?: string;
-  defaultPrintToConsole?: boolean;
-  // oxlint-disable-next-line typescript/no-explicit-any
-  scriptOutput: Record<string, any>;
-  output?: string[];
+export class LaraExecution {
+  /** Runs `callback`, and everything it awaits, inside this execution. */
+  run<T>(callback: () => T): T {
+    return activeExecution.run(this, callback);
+  }
 }
 
-const executionContext = new AsyncLocalStorage<LaraExecutionContext>();
-let defaultExecutionContext: LaraExecutionContext | undefined;
+const activeExecution = new AsyncLocalStorage<LaraExecution>();
 
-export function getExecutionContext(): LaraExecutionContext | undefined {
-  return executionContext.getStore() ?? defaultExecutionContext;
+/** Used by code that runs outside any execution, e.g. plain unit tests of Lara utilities. */
+const rootExecution = new LaraExecution();
+
+let defaultExecution: LaraExecution | undefined;
+
+/** The execution of the caller: the innermost `run()`, else the default, else the root. */
+export function currentExecution(): LaraExecution {
+  return activeExecution.getStore() ?? defaultExecution ?? rootExecution;
 }
 
 /**
- * Sets the context used by the compatibility APIs when no async context has
- * been entered. The normal Weaver launcher uses this for its default session.
+ * Sets the execution seen by code outside any `run()`. The launcher uses it for its single
+ * session, so scripts that never call `run()` keep working.
  */
-export function setDefaultExecutionContext(
-  context: LaraExecutionContext | undefined,
-): void {
-  defaultExecutionContext = context;
+export function setDefaultExecution(execution: LaraExecution | undefined): void {
+  defaultExecution = execution;
 }
 
-export function createExecutionContext(
-  idGenerator: IdGeneratorClass,
-): LaraExecutionContext {
-  return {
-    idGenerator,
-    messagesSet: new Set<string>(),
-    usingLaraCommonLanguage: false,
-    scriptOutput: {},
-  };
-}
+/** A value per execution, created on first access in each execution. */
+export class ExecutionLocal<T> {
+  readonly #values = new WeakMap<LaraExecution, T>();
+  readonly #initial: () => T;
 
-export function runWithExecutionContext<T>(
-  context: LaraExecutionContext,
-  callback: () => T,
-): T {
-  return executionContext.run(context, callback);
-}
+  constructor(initial: () => T) {
+    this.#initial = initial;
+  }
 
-/**
- * Enters a context for the current async execution chain. This is useful from
- * a test hook, where the callback that establishes the context is separate
- * from the test callback that consumes it.
- */
-export function enterExecutionContext(context: LaraExecutionContext): void {
-  executionContext.enterWith(context);
+  get(): T {
+    const execution = currentExecution();
+    if (this.#values.has(execution)) {
+      return this.#values.get(execution) as T;
+    }
+
+    const value = this.#initial();
+    this.#values.set(execution, value);
+    return value;
+  }
+
+  set(value: T): void {
+    this.#values.set(currentExecution(), value);
+  }
 }

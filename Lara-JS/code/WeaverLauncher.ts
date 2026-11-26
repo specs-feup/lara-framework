@@ -3,12 +3,12 @@ import yargs, { type Arguments } from "yargs";
 import * as path from "path";
 import * as chokidar from "chokidar";
 import { hideBin } from "yargs/helpers";
-import { fork } from "child_process";
+import { fork, type ChildProcess } from "child_process";
 import type { Writable } from "node:stream";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import {
-  ChildProcessRegistry,
+  addActiveChildProcess,
   listenForTerminationSignals,
 } from "./ChildProcessHandling.ts";
 import type WeaverConfiguration from "./WeaverConfiguration.ts";
@@ -30,7 +30,8 @@ export default class WeaverLauncher {
 
   private midExecution = false;
 
-  private readonly childProcesses = new ChildProcessRegistry();
+  /** The weaver this launcher forked last. Replacing work only stops this launcher's child. */
+  private child?: ChildProcess;
 
   private readonly output?: WeaverProcessOutput;
 
@@ -145,7 +146,7 @@ export default class WeaverLauncher {
 
     if (this.midExecution) return;
     this.midExecution = true;
-    const activeProcess = this.childProcesses.getActiveChildProcess();
+    const activeProcess = this.child;
 
     if (activeProcess?.exitCode === null) {
       const promise = new Promise((resolve) => {
@@ -177,7 +178,8 @@ export default class WeaverLauncher {
       args,
     } as WeaverMessageFromLauncher);
 
-    this.childProcesses.addActiveChildProcess(child);
+    this.child = child;
+    addActiveChildProcess(child);
     this.midExecution = false;
   }
 

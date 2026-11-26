@@ -1,22 +1,25 @@
 import JavaTypes, {
   type JavaClasses,
 } from "@specs-feup/lara/api/lara/util/JavaTypes.ts";
-import { getExecutionContext } from "@specs-feup/lara/api/lara/util/ExecutionContext.ts";
-import Weaver from "@specs-feup/lara/api/weaver/Weaver.ts";
+import { ExecutionLocal } from "@specs-feup/lara/api/lara/util/ExecutionContext.ts";
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
 import util from "util";
+import { withWeaverSession } from "./weaverTestHelpers.ts";
 
 let legacyScriptRun = 0;
+
+/** Console output of the legacy script running in the current execution, if captured. */
+const capturedOutput = new ExecutionLocal<string[] | undefined>(() => undefined);
 
 const originalConsoleLog = console.log.bind(console) as (
   ...args: unknown[]
 ) => void;
 
+// Concurrent legacy tests share the console, so output is routed by execution
 console.log = ((...args: unknown[]) => {
-  const output = getExecutionContext()?.output;
+  const output = capturedOutput.get();
   if (output === undefined) {
     originalConsoleLog(...args);
     return;
@@ -131,59 +134,45 @@ export class WeaverLegacyTester {
       return;
     }
 
-    const context = await Weaver.createContext();
     const output: string[] = [];
-    context.execution.output = output;
-    const outputRoot = fs.mkdtempSync(
-      path.join(os.tmpdir(), "lara-legacy-test-"),
-    );
+    let outputRoot = "";
 
-    try {
-      await Weaver.runWithContext(context, async () => {
-        const datastore = context.datastore;
-        datastore.set(
-          JavaTypes.LaraiKeys.OUTPUT_FOLDER,
-          new JavaTypes.File(outputRoot),
-        );
-        this.datastoreSettings.forEach((value, key) => {
-          datastore.set(key, value);
-        });
+    await withWeaverSession(async (context, sessionOutputRoot) => {
+      outputRoot = sessionOutputRoot;
+      capturedOutput.set(output);
 
-        const javaFiles: JavaClasses.List<JavaClasses.File> =
-          new JavaTypes.ArrayList();
-
-        for (const codeResource of codeResources) {
-          const javaFile = new JavaTypes.File(
-            this.buildCodeResource(codeResource),
-          );
-          if (!fs.existsSync(javaFile.getAbsolutePath())) {
-            throw new Error(
-              `Code resource '${codeResource}' does not exist at '${javaFile.getAbsolutePath()}'.`,
-            );
-          }
-          javaFiles.add(javaFile);
-        }
-
-        datastore.set(
-          JavaTypes.LaraiKeys.WORKSPACE_FOLDER,
-          JavaTypes.FileList.newInstance(javaFiles),
-        );
-
-        context.start();
-        const scriptUrl = pathToFileURL(
-          path.join(this.basePackage, laraResource),
-        );
-        scriptUrl.searchParams.set("vitestRun", String(legacyScriptRun++));
-        await import(scriptUrl.href);
+      const datastore = context.datastore;
+      this.datastoreSettings.forEach((value, key) => {
+        datastore.set(key, value);
       });
-    } finally {
-      try {
-        context.shutdown();
-      } finally {
-        context.execution.output = undefined;
-        fs.rmSync(outputRoot, { recursive: true, force: true });
+
+      const javaFiles: JavaClasses.List<JavaClasses.File> =
+        new JavaTypes.ArrayList();
+
+      for (const codeResource of codeResources) {
+        const javaFile = new JavaTypes.File(
+          this.buildCodeResource(codeResource),
+        );
+        if (!fs.existsSync(javaFile.getAbsolutePath())) {
+          throw new Error(
+            `Code resource '${codeResource}' does not exist at '${javaFile.getAbsolutePath()}'.`,
+          );
+        }
+        javaFiles.add(javaFile);
       }
-    }
+
+      datastore.set(
+        JavaTypes.LaraiKeys.WORKSPACE_FOLDER,
+        JavaTypes.FileList.newInstance(javaFiles),
+      );
+
+      context.start();
+      const scriptUrl = pathToFileURL(
+        path.join(this.basePackage, laraResource),
+      );
+      scriptUrl.searchParams.set("vitestRun", String(legacyScriptRun++));
+      await import(scriptUrl.href);
+    });
 
     // Do not check expected output
     if (!this._checkExpectedOutput) {
