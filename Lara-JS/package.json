@@ -64,27 +64,52 @@
     "npm": ">=7"
   },
   "dependencies": {
-    "chokidar": "^6.0.0",
-    "cytoscape": "^3.34.4",
+    "chokidar": "^6.0.1",
+    "cytoscape": "^3.35.1",
     "debug": "^4.4.3",
     "fast-glob": "^3.3.3",
-    "java": "^0.19.0",
+    "java": "^0.20.0",
     "supports-color": "^11.0.0",
-    "yargs": "^18.0.0"
+    "yargs": "^18.2.1"
   },
   "peerDependencies": {
-    "@vitest/coverage-v8": "^5.1.0",
-    "eslint-plugin-tsdoc": "^0.5.0",
-    "oxfmt": "^0.76.0",
-    "oxlint": "^1.91.0",
-    "oxlint-tsgolint": "^7.0.2006",
-    "vitest": "^5.1.0"
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint-plugin-tsdoc": "^0.5.4",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "vitest": "^5.1.2"
   },
   "devDependencies": {
     "@types/debug": "^4.1.12",
     "@types/node": "^24.0.0",
     "@types/yargs": "^17.0.35",
-    "node-notifier": "^12.1.0",
-    "typescript": "^7.0.2"
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint-plugin-tsdoc": "^0.5.4",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@vitest/coverage-v8": {
+      "optional": true
+    },
+    "eslint-plugin-tsdoc": {
+      "optional": true
+    },
+    "oxfmt": {
+      "optional": true
+    },
+    "oxlint": {
+      "optional": true
+    },
+    "oxlint-tsgolint": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   }
 }
