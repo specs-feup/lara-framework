@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -51,6 +52,35 @@ it("routes each fork's stdout and stderr to its own streams", async () => {
         });
       }
     }, { timeout: 10_000 });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  ["process.exit(0)", 0],
+  ["process.exit(3)", 3],
+  ["process.kill(process.pid, 'SIGKILL')", 1],
+])("exits with its script's result: %s", (ending, expected) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lara-launcher-exit-"));
+  try {
+    const worker = path.join(folder, "worker.mjs");
+    fs.writeFileSync(worker, `process.once("message", () => ${ending});`);
+    const cli = path.join(folder, "cli.mjs");
+    fs.writeFileSync(cli, `
+      import WeaverLauncher from ${JSON.stringify(new URL("./WeaverLauncher.ts", import.meta.url).href)};
+      await new WeaverLauncher({
+        weaverName: "test",
+        weaverPrettyName: "Test",
+        weaverFileName: ${JSON.stringify(pathToFileURL(worker).href)},
+        jarPath: "",
+        javaWeaverQualifiedName: "",
+      }).execute(["script.js"]);
+    `);
+
+    // A launcher that never exits is killed by the timeout and has a null status
+    const { status } = spawnSync(process.execPath, [cli], { timeout: 10_000 });
+    expect(status).toBe(expected);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }

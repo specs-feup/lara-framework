@@ -53,13 +53,15 @@ export function listenForTerminationSignals(): void {
   terminationSignalsInstalled = true;
 
   const exit = () => void handleExit();
-  for (const event of [
-    "SIGINT",
-    "SIGTERM",
-    "SIGQUIT",
-    "uncaughtException",
-    "unhandledRejection",
-  ] as const) {
-    process.on(event, exit);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGQUIT"] as const) {
+    process.on(signal, exit);
   }
+
+  const fail = (error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+    exit();
+  };
+  process.on("uncaughtException", fail);
+  process.on("unhandledRejection", fail);
 }

@@ -60,7 +60,7 @@ describe("wrapJoinPoint", () => {
       [],
     ]);
     expect(wrapJoinPoint(linked)).toEqual(["FRIDAY"]);
-    // JDK-internal classes: calling their methods through node-java aborts the process
+    // JDK-internal classes: node-java cannot call their methods directly
     expect(wrapJoinPoint(unmodifiable)).toEqual(["u"]);
     expect(wrapJoinPoint(listOf)).toEqual(["MONDAY", "b"]);
   });

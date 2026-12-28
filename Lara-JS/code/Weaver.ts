@@ -176,7 +176,8 @@ waitForMessage(eventEmitter)
       const success = await Weaver.executeScript(
         messageFromParent.args,
         messageFromParent.config
-      ).catch((_error: unknown) => {
+      ).catch((error: unknown) => {
+        console.error(error);
         return false;
       });
 
@@ -190,4 +191,7 @@ waitForMessage(eventEmitter)
   })
   .catch((error) => {
     console.error(error);
+    if (directExecution) {
+      process.exit(1);
+    }
   });

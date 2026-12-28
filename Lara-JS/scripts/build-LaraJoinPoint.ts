@@ -292,7 +292,7 @@ function javaClassWrapper(obj: any, mappers: readonly JoinpointMapper[]): (javaO
 
   if (JavaTypes.instanceOf(obj, "java.util.List")) {
     // Copy first: calling methods on JDK-internal list classes (List.of, unmodifiableList)
-    // fails the module access check, which aborts the process inside node-java
+    // fails the module access check inside node-java
     return (list) => new JavaTypes.ArrayList(list).toArray().map(wrapJoinPoint);
   }
 

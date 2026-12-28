@@ -180,6 +180,16 @@ export default class WeaverLauncher {
 
     this.child = child;
     addActiveChildProcess(child);
+
+    // A one-shot CLI run reports its script's result to the shell. Watch mode outlives its
+    // children, and callers that capture output own their process's exit code.
+    const isWatching = args.watch !== undefined && (args.watch as string[]).length > 0;
+    if (!isWatching && this.output === undefined) {
+      child.once("exit", (code) => {
+        // The code is null when a signal ended the child
+        process.exitCode = code ?? 1;
+      });
+    }
     this.midExecution = false;
   }
 
