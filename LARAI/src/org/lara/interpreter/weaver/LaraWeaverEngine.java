@@ -36,7 +36,9 @@ import pt.up.fe.specs.util.SpecsIo;
  * acquired by a session is released through {@link #dispose()}, whether the session ends normally or
  * {@link #begin(List, File, DataStore)} fails.
  * <p>
- * Engines are confined to the caller that drives them. Independent sessions use independent engines.
+ * An engine runs one call at a time, but consecutive calls may come from different threads: Lara-JS runs sessions
+ * on a thread pool and queries them from the Node thread. Do not keep session state in thread-locals. Independent
+ * sessions use independent engines and may run at the same time.
  */
 public abstract class LaraWeaverEngine extends WeaverEngine {
     protected DataStore dataStore;

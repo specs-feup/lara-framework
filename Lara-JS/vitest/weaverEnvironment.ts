@@ -23,11 +23,11 @@ const environment: Environment = {
 
     // Vitest sends all results (including worker coverage) before it terminates
     // the fork. Stopping node-java any earlier also closes Vitest's IPC handle.
-    const stop = () => {
+    const stop = async () => {
       let exitCode = 0;
 
       try {
-        Weaver.shutdown();
+        await Weaver.shutdown();
         java.stop();
       } catch (error) {
         console.error("Failed to stop the Weaver Java runtime cleanly.", error);
@@ -49,12 +49,12 @@ const environment: Environment = {
     try {
       await Weaver.setupWeaver(message.args, message.config);
       Weaver.getDatastore().set(JavaTypes.LaraiKeys.OUTPUT_FOLDER, new JavaTypes.File(outputRoot));
-      Weaver.start();
+      await Weaver.start();
     } catch (error) {
       fs.rmSync(outputRoot, { recursive: true, force: true });
       throw error;
     }
-    process.once("SIGTERM", stop);
+    process.once("SIGTERM", () => void stop());
 
     return {
       teardown() {},

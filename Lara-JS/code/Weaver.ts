@@ -45,7 +45,7 @@ export class Weaver {
       setDefaultWeaverContext(context);
     } catch (error: unknown) {
       try {
-        context.shutdown();
+        await context.shutdown();
       } catch (cleanupError: unknown) {
         debug("Could not clean up rejected Weaver context: %O", cleanupError);
       }
@@ -54,8 +54,8 @@ export class Weaver {
     }
   }
 
-  static start() {
-    getCurrentWeaverContext().start();
+  static async start(): Promise<void> {
+    await getCurrentWeaverContext().start();
   }
 
   static async executeScript(
@@ -111,9 +111,9 @@ export class Weaver {
     }
   }
 
-  static shutdown() {
+  static async shutdown(): Promise<void> {
     const context = getCurrentWeaverContext();
-    context.shutdown();
+    await context.shutdown();
     clearDefaultWeaverContext(context);
   }
 }
@@ -171,7 +171,7 @@ waitForMessage(eventEmitter)
     await Weaver.setupWeaver(messageFromParent.args, messageFromParent.config);
 
     if (directExecution) {
-      Weaver.start();
+      await Weaver.start();
 
       const success = await Weaver.executeScript(
         messageFromParent.args,
@@ -180,7 +180,7 @@ waitForMessage(eventEmitter)
         return false;
       });
 
-      Weaver.shutdown();
+      await Weaver.shutdown();
       if (success) {
         process.exit(0);
       } else {

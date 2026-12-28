@@ -122,7 +122,7 @@ export default class WeaverLauncher {
         //const datastore = Weaver.getDatastore();
         //console.log("DataStore: " + datastore);
 
-        Weaver.start();
+        await Weaver.start();
 
         const success = await Weaver.executeScript(args, this.config).catch(
           (reason) => {
@@ -131,7 +131,7 @@ export default class WeaverLauncher {
           }
         );
 
-        Weaver.shutdown();
+        await Weaver.shutdown();
 
         if (success) {
           process.exit(0);

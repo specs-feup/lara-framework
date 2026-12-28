@@ -24,7 +24,7 @@ export async function withWeaverSession<T>(
     return await context.run(() => callback(context, outputRoot));
   } finally {
     try {
-      context.shutdown();
+      await context.shutdown();
     } finally {
       fs.rmSync(outputRoot, { recursive: true, force: true });
     }
@@ -49,7 +49,7 @@ export function registerSourceCode(code: string): void {
 export function registerSourceCodes(codes: Record<string, string>): void {
   aroundEach(async (runTest) => {
     await withWeaverSession(async (context) => {
-      context.runSources(Object.keys(codes), Object.values(codes));
+      await context.runSources(Object.keys(codes), Object.values(codes));
       await runTest();
     });
   });

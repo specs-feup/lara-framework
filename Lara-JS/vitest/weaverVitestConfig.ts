@@ -30,12 +30,13 @@ export function createWeaverVitestConfig(weaver: WeaverConfiguration) {
       globals: true,
       hookTimeout: 60_000,
       isolate: false,
-      maxWorkers: 4,
+      // Each worker costs a JVM start. Sessions run on Java threads, so tests in one worker overlap
+      maxWorkers: 2,
       pool: "forks",
       sequence: {
         concurrent: true,
       },
-      maxConcurrency: 2,
+      maxConcurrency: 4,
       testTimeout: 60_000,
     },
   });

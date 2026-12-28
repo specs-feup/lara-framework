@@ -166,7 +166,7 @@ export class WeaverLegacyTester {
         JavaTypes.FileList.newInstance(javaFiles),
       );
 
-      context.start();
+      await context.start();
       const scriptUrl = pathToFileURL(
         path.join(this.basePackage, laraResource),
       );

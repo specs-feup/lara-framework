@@ -22,16 +22,20 @@ java.asyncOptions = {
  * scripts that use it. A session is a {@link LaraExecution}, so inside `run()` the static Lara
  * API resolves to this session's engine and state.
  *
- * Sessions in one process share the JVM and its classpath. Each session must run in its own
- * engine; the engine copies `datastore` when a run starts, so later changes apply to the next run.
+ * Sessions in one process share the JVM and its classpath. Starting and ending a run is done on a
+ * Java thread, so other sessions make progress meanwhile. AST queries stay synchronous.
+ *
+ * The engine copies `datastore` when a run starts, so later changes apply to the next run.
  */
 export class WeaverContext extends LaraExecution {
-  public readonly javaWeaver: JavaClasses.WeaverEngine;
   public readonly datastore: JavaClasses.DataStore;
   public readonly config: WeaverConfiguration;
 
-  private started = false;
-  private closed = false;
+  readonly #engine: JavaClasses.WeaverEngine;
+  /** The lifecycle call that currently owns the engine. */
+  #pending?: Promise<unknown>;
+  #closing?: Promise<void>;
+  #started = false;
 
   public constructor(
     javaWeaver: JavaClasses.WeaverEngine,
@@ -39,45 +43,79 @@ export class WeaverContext extends LaraExecution {
     config: WeaverConfiguration,
   ) {
     super();
-    this.javaWeaver = javaWeaver;
+    this.#engine = javaWeaver;
     this.datastore = datastore;
     this.config = config;
   }
 
+  /**
+   * The Java engine of this session. Throws while the session is starting or shutting down, when
+   * another thread is using it; a missing `await` fails here instead of reading a partial AST.
+   */
+  public get javaWeaver(): JavaClasses.WeaverEngine {
+    if (this.#pending !== undefined) {
+      throw new Error(
+        "The Weaver session is still starting or shutting down. Await start(), runSources() or shutdown() first.",
+      );
+    }
+
+    return this.#engine;
+  }
+
   /** Starts a run over the sources configured in `datastore`. */
-  public start(): void {
-    this.assertOpen();
-    this.started = true;
-    this.javaWeaver.run(this.datastore);
+  public async start(): Promise<void> {
+    await this.#startRun((engine) => engine.runP(this.datastore));
   }
 
   /** Starts a run over in-memory sources, written to a folder the run owns. */
-  public runSources(fileNames: string[], sourceCodes: string[]): void {
-    this.assertOpen();
-    this.started = true;
-    this.javaWeaver.run(fileNames, sourceCodes, this.datastore);
+  public async runSources(
+    fileNames: string[],
+    sourceCodes: string[],
+  ): Promise<void> {
+    await this.#startRun((engine) =>
+      engine.runP(fileNames, sourceCodes, this.datastore),
+    );
   }
 
-  /** Ends the active run, if any, and closes the session. Idempotent. */
-  public shutdown(): void {
-    if (this.closed) {
-      return;
-    }
-
-    this.closed = true;
-    if (this.started) {
-      this.javaWeaver.end();
-    }
+  /** Ends the active run, if any, and closes the session, after any start in progress. Idempotent. */
+  public shutdown(): Promise<void> {
+    this.#closing ??= this.#close();
+    return this.#closing;
   }
 
+  /** Whether `shutdown()` was called. A closed session cannot start another run. */
   public isClosed(): boolean {
-    return this.closed;
+    return this.#closing !== undefined;
   }
 
-  private assertOpen(): void {
-    if (this.closed) {
+  async #startRun(
+    call: (engine: JavaClasses.WeaverEngine) => Promise<unknown>,
+  ): Promise<void> {
+    if (this.isClosed()) {
       throw new Error("Cannot use a closed Weaver context.");
     }
+
+    await this.#useEngine(call);
+  }
+
+  async #close(): Promise<void> {
+    // A failed start is reported to whoever started it
+    await this.#pending?.catch(() => undefined);
+
+    if (this.#started) {
+      await this.#useEngine((engine) => engine.endP());
+    }
+  }
+
+  async #useEngine(
+    call: (engine: JavaClasses.WeaverEngine) => Promise<unknown>,
+  ): Promise<void> {
+    const engine = this.javaWeaver;
+    this.#started = true;
+    this.#pending = call(engine).finally(() => {
+      this.#pending = undefined;
+    });
+    await this.#pending;
   }
 }
 
