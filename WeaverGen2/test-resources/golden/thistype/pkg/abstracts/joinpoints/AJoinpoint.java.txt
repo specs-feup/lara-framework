@@ -100,7 +100,7 @@ public abstract class AJoinpoint<Self extends AJoinpoint<Self>> extends JoinPoin
         }
     }
 
-    public abstract void replaceWithImpl(Self replacement);
+    public abstract void replaceWithImpl(AJoinpoint<?> replacement);
 
     /**
      * @deprecated Use {@link #replaceWithImpl} instead, the direct variant of this method pair.
@@ -111,7 +111,7 @@ public abstract class AJoinpoint<Self extends AJoinpoint<Self>> extends JoinPoin
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "replaceWith", Optional.empty(), replacement);
             }
-            this.replaceWithImpl((Self) replacement);
+            this.replaceWithImpl((AJoinpoint<?>) replacement);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "replaceWith", Optional.empty(), replacement);
             }

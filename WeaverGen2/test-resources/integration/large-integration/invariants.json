@@ -11,18 +11,18 @@
   },
   "json": {
     "actionCount": 156,
-    "attributeCount": 347,
-    "childrenKeyCount": 577,
+    "attributeCount": 357,
+    "childrenKeyCount": 587,
     "enumCount": 7,
     "extendsKeyCount": 89,
-    "joinpointCount": 148,
+    "joinpointCount": 152,
     "maxDepth": 7,
-    "nameKeyCount": 799,
-    "nodesWithChildren": 577,
-    "totalArrays": 578,
-    "totalChildrenEdges": 1374,
-    "totalObjects": 1375,
-    "typeKeyCount": 1302,
+    "nameKeyCount": 814,
+    "nodesWithChildren": 587,
+    "totalArrays": 588,
+    "totalChildrenEdges": 1399,
+    "totalObjects": 1400,
+    "typeKeyCount": 1327,
     "typedefCount": 0
   }
 }

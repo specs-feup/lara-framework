@@ -33,6 +33,7 @@ public final class SpecValidator {
         checkNoInheritanceCycles(model, errors);
         checkTypeReferences(model, errors);
         checkNoSelfTypeInTypeDefs(model, errors);
+        checkNoSelfTypeInParameters(model, errors);
         checkReservedKeywords(model, errors);
         checkDefaultAttributes(model, errors);
         checkEnumDisplays(model, errors);
@@ -174,6 +175,31 @@ public final class SpecValidator {
                     errors.add("SelfType ('this') not allowed in typedef field '" + field.name()
                             + "' of typedef '" + td.name() + "'");
                 }
+            }
+        }
+    }
+
+    /**
+     * 'this' is only allowed in return types. As a parameter, it would make a derived join point accept fewer types
+     * than the join point it extends.
+     */
+    private static void checkNoSelfTypeInParameters(WeaverModel model, List<String> errors) {
+        for (var jp : model.getAllJpClasses()) {
+            for (var attr : jp.getOwnAttributes()) {
+                checkNoSelfTypeInParameters(attr.parameters(), "attribute '" + attr.name() + "' of '" + jp.getName() + "'",
+                        errors);
+            }
+            for (var action : jp.getOwnActions()) {
+                checkNoSelfTypeInParameters(action.parameters(), "action '" + action.name() + "' of '" + jp.getName() + "'",
+                        errors);
+            }
+        }
+    }
+
+    private static void checkNoSelfTypeInParameters(List<Parameter> parameters, String owner, List<String> errors) {
+        for (var param : parameters) {
+            if (containsSelfType(param.type())) {
+                errors.add("SelfType ('this') not allowed in parameter '" + param.name() + "' of " + owner);
             }
         }
     }

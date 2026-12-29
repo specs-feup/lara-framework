@@ -45,7 +45,7 @@ public abstract class AExpr<Self extends AExpr<Self>> extends ThisTypeNode<Self>
         }
     }
 
-    public abstract Self substituteImpl(Self target, Self replacement);
+    public abstract Self substituteImpl(AJoinpoint<?> target, AJoinpoint<?> replacement);
 
     /**
      * @deprecated Use {@link #substituteImpl} instead, the direct variant of this method pair.
@@ -56,7 +56,7 @@ public abstract class AExpr<Self extends AExpr<Self>> extends ThisTypeNode<Self>
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "substitute", Optional.empty(), target, replacement);
             }
-            Self result = this.substituteImpl((Self) target, (Self) replacement);
+            Self result = this.substituteImpl((AJoinpoint<?>) target, (AJoinpoint<?>) replacement);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "substitute", Optional.ofNullable(result), target, replacement);
             }

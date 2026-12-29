@@ -39,7 +39,7 @@ public class BaseJoinPointSpec extends WeaverSpec {
             .attribute("toString")
                 .returns(STRING)
             .attribute("equals")
-                .param("jp", THIS)
+                .param("jp", jpRef("LaraJoinPoint"))
                 .returns(BOOLEAN)
             .attribute("compareNodes")
                 .tooltip("Compares this join point with another join point for identity (i.e., whether they represent the same AST node)")

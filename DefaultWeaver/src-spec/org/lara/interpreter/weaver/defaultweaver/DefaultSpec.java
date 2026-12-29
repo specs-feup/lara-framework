@@ -32,7 +32,7 @@ public class DefaultSpec extends WeaverSpec {
                 .defaultAttribute("name")
                 .attribute("name", STRING)
                 .attribute("usesThis")
-                    .param("param1", array(THIS))
+                    .param("param1", array(jpRef("function")))
                     .returns(THIS);
 
         joinPoint("class");

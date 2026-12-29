@@ -131,7 +131,7 @@
 							"name": "equals"
 						},
 						{
-							"type": "this",
+							"type": "LaraJoinPoint",
 							"name": "jp"
 						}]
 				},

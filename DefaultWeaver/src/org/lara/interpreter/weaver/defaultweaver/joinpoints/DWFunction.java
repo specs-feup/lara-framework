@@ -58,7 +58,7 @@ public class DWFunction<Self extends DWFunction<Self>> extends AFunction<Self> {
     }
 
     @Override
-    public Self getUsesThisImpl(Self[] param1) {
+    public Self getUsesThisImpl(AFunction<?>[] param1) {
         throw new UnsupportedOperationException("Not implemented");
     }
 }
