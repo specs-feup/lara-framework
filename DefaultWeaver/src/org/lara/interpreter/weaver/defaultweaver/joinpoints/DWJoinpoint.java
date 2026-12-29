@@ -64,7 +64,7 @@ public class DWJoinpoint<Self extends DWJoinpoint<Self>> extends AJoinpoint<Self
     }
 
     @Override
-    public boolean getEqualsImpl(Self jp) {
+    public boolean getEqualsImpl(AJoinpoint<?> jp) {
         // TODO Auto-generated method stub
         throw new UnsupportedOperationException("Unimplemented method 'getEqualsImpl'");
     }

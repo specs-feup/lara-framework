@@ -19,7 +19,6 @@ WeaverGen2 is split into a small command-line layer, a programmatic generation A
   - `SpecResolver` builds LangSpec2 models and creates a `GenerationProfile`.
   - `ArtifactPlanner` creates generated artifacts.
   - `GeneratedArtifactFactory` centralizes package-to-path and artifact identity rules.
-  - `FinalWrapperCatalog` isolates inherited final-wrapper discovery.
   - `GenerationPipeline` only orchestrates those components and reports concrete-source validation failures.
 
 - `org.lara.weavergen2.io`

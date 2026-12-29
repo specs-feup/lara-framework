@@ -111,7 +111,7 @@ export class LaraJoinPoint {
    * Compares this join point with another join point for identity (i.e., whether they represent the same AST node)
    */
   compareNodes(aJoinPoint: LaraJoinPoint): boolean { return wrapJoinPoint(this._javaObject.compareNodes(unwrapJoinPoint(aJoinPoint))); }
-  equals(jp: this): boolean { return wrapJoinPoint(this._javaObject.equals(unwrapJoinPoint(jp))); }
+  equals(jp: LaraJoinPoint): boolean { return wrapJoinPoint(this._javaObject.equals(unwrapJoinPoint(jp))); }
   insert(position: InsertPosition, code: string): LaraJoinPoint[];
   insert(position: InsertPosition, joinpoint: LaraJoinPoint): LaraJoinPoint[];
   insert(p1: InsertPosition, p2: string | LaraJoinPoint): LaraJoinPoint[] { return wrapJoinPoint(this._javaObject.insert(unwrapJoinPoint(p1), unwrapJoinPoint(p2))); }

@@ -69,7 +69,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract List<Self> getFindSimilarImpl(Self target);
+    public abstract List<Self> getFindSimilarImpl(AJoinpoint<?> target);
 
     /**
      * @deprecated Use {@link #getFindSimilarImpl} instead, the direct variant of this method pair.
@@ -80,7 +80,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAttribute(Stage.BEGIN, this, "findSimilar", Optional.empty(), target);
             }
-            List<Self> result = this.getFindSimilarImpl((Self) target);
+            List<Self> result = this.getFindSimilarImpl((AJoinpoint<?>) target);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAttribute(Stage.END, this, "findSimilar", Optional.ofNullable(result), target);
             }
@@ -90,7 +90,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract List<Self> getFindBetweenImpl(Self start, Self end);
+    public abstract List<Self> getFindBetweenImpl(AJoinpoint<?> start, AJoinpoint<?> end);
 
     /**
      * @deprecated Use {@link #getFindBetweenImpl} instead, the direct variant of this method pair.
@@ -101,7 +101,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAttribute(Stage.BEGIN, this, "findBetween", Optional.empty(), start, end);
             }
-            List<Self> result = this.getFindBetweenImpl((Self) start, (Self) end);
+            List<Self> result = this.getFindBetweenImpl((AJoinpoint<?>) start, (AJoinpoint<?>) end);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAttribute(Stage.END, this, "findBetween", Optional.ofNullable(result), start, end);
             }
@@ -413,7 +413,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void insertBeforeImpl(Self node);
+    public abstract void insertBeforeImpl(AJoinpoint<?> node);
 
     /**
      * @deprecated Use {@link #insertBeforeImpl} instead, the direct variant of this method pair.
@@ -424,7 +424,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "insertBefore", Optional.empty(), node);
             }
-            this.insertBeforeImpl((Self) node);
+            this.insertBeforeImpl((AJoinpoint<?>) node);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "insertBefore", Optional.empty(), node);
             }
@@ -434,7 +434,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void insertAfterImpl(Self node);
+    public abstract void insertAfterImpl(AJoinpoint<?> node);
 
     /**
      * @deprecated Use {@link #insertAfterImpl} instead, the direct variant of this method pair.
@@ -445,7 +445,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "insertAfter", Optional.empty(), node);
             }
-            this.insertAfterImpl((Self) node);
+            this.insertAfterImpl((AJoinpoint<?>) node);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "insertAfter", Optional.empty(), node);
             }
@@ -455,7 +455,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract Self mergeImpl(Self other);
+    public abstract Self mergeImpl(AJoinpoint<?> other);
 
     /**
      * @deprecated Use {@link #mergeImpl} instead, the direct variant of this method pair.
@@ -466,7 +466,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "merge", Optional.empty(), other);
             }
-            Self result = this.mergeImpl((Self) other);
+            Self result = this.mergeImpl((AJoinpoint<?>) other);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "merge", Optional.ofNullable(result), other);
             }
@@ -476,7 +476,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void swapImpl(Self other, boolean preserveComments);
+    public abstract void swapImpl(AJoinpoint<?> other, boolean preserveComments);
 
     /**
      * @deprecated Use {@link #swapImpl} instead, the direct variant of this method pair.
@@ -487,7 +487,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "swap", Optional.empty(), other, preserveComments);
             }
-            this.swapImpl((Self) other, preserveComments);
+            this.swapImpl((AJoinpoint<?>) other, preserveComments);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "swap", Optional.empty(), other, preserveComments);
             }
@@ -497,7 +497,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void insertAtImpl(Integer position, Self node);
+    public abstract void insertAtImpl(Integer position, AJoinpoint<?> node);
 
     /**
      * @deprecated Use {@link #insertAtImpl} instead, the direct variant of this method pair.
@@ -508,7 +508,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "insertAt", Optional.empty(), position, node);
             }
-            this.insertAtImpl((Integer) position, (Self) node);
+            this.insertAtImpl((Integer) position, (AJoinpoint<?>) node);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "insertAt", Optional.empty(), position, node);
             }
@@ -518,7 +518,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract Self wrapWithImpl(Self wrapper, String position);
+    public abstract Self wrapWithImpl(AJoinpoint<?> wrapper, String position);
 
     /**
      * @deprecated Use {@link #wrapWithImpl} instead, the direct variant of this method pair.
@@ -529,7 +529,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "wrapWith", Optional.empty(), wrapper, position);
             }
-            Self result = this.wrapWithImpl((Self) wrapper, position);
+            Self result = this.wrapWithImpl((AJoinpoint<?>) wrapper, position);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "wrapWith", Optional.ofNullable(result), wrapper, position);
             }
@@ -539,7 +539,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void replaceBetweenImpl(Self start, Self end, Self replacement);
+    public abstract void replaceBetweenImpl(AJoinpoint<?> start, AJoinpoint<?> end, AJoinpoint<?> replacement);
 
     /**
      * @deprecated Use {@link #replaceBetweenImpl} instead, the direct variant of this method pair.
@@ -550,7 +550,7 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "replaceBetween", Optional.empty(), start, end, replacement);
             }
-            this.replaceBetweenImpl((Self) start, (Self) end, (Self) replacement);
+            this.replaceBetweenImpl((AJoinpoint<?>) start, (AJoinpoint<?>) end, (AJoinpoint<?>) replacement);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "replaceBetween", Optional.empty(), start, end, replacement);
             }
@@ -644,13 +644,13 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void insertAllImpl(List<Self> nodes);
+    public abstract void insertAllImpl(List<AJoinpoint<?>> nodes);
 
     /**
      * @deprecated Use {@link #insertAllImpl} instead, the direct variant of this method pair.
      */
     @Deprecated
-    public final void insertAll(List<Self> nodes) {
+    public final void insertAll(List<AJoinpoint<?>> nodes) {
         try {
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "insertAll", Optional.empty(), nodes);
@@ -665,13 +665,13 @@ public abstract class ANode<Self extends ANode<Self>> extends ThisTypeJoinpoint<
         }
     }
 
-    public abstract void replaceAllImpl(Map<String, Self> replacements);
+    public abstract void replaceAllImpl(Map<String, AJoinpoint<?>> replacements);
 
     /**
      * @deprecated Use {@link #replaceAllImpl} instead, the direct variant of this method pair.
      */
     @Deprecated
-    public final void replaceAll(Map<String, Self> replacements) {
+    public final void replaceAll(Map<String, AJoinpoint<?>> replacements) {
         try {
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "replaceAll", Optional.empty(), replacements);

@@ -1,26 +1,17 @@
 package org.lara.weavergen2.pipeline;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.lara.weavergen2.api.WeaverGenerationRequest;
 import org.lara.weavergen2.model.GenerationProfile;
 import org.lara.weavergen2.model.JoinPointMember;
-import org.lara.weavergen2.model.MemberSignature;
 import org.lara.weavergen2.model.SpecModelMerger;
+import org.lara.weavergen2.model.WrapperSignature;
 
 public final class SpecResolver {
-
-    private final FinalWrapperCatalog finalWrappers;
-
-    public SpecResolver() {
-        this(new FinalWrapperCatalog());
-    }
-
-    public SpecResolver(FinalWrapperCatalog finalWrappers) {
-        this.finalWrappers = finalWrappers;
-    }
 
     public GenerationBuildContext resolve(WeaverGenerationRequest request) {
         var weaverModel = request.weaverSpec().build();
@@ -33,19 +24,23 @@ public final class SpecResolver {
                     true,
                     false,
                     Set.of(),
-                    finalWrappers.inheritedFinalWrapperSignatures(),
+                    Set.of(),
                     request.projectRoot().orElse(null));
             return new GenerationBuildContext(weaverModel, weaverModel, java.util.List.of(), config);
         }
 
         var baseModel = request.baseSpec().orElseThrow().buildRaw();
-        var baseMemberSignatures = new LinkedHashSet<MemberSignature>();
-        for (var attr : baseModel.getGlobal().getOwnAttributes()) {
-            baseMemberSignatures.add(JoinPointMember.attribute(attr).signature());
-        }
-        for (var action : baseModel.getGlobal().getOwnActions()) {
-            baseMemberSignatures.add(JoinPointMember.action(action).signature());
-        }
+        var baseMembers = Stream.concat(
+                baseModel.getGlobal().getOwnAttributes().stream().map(JoinPointMember::attribute),
+                baseModel.getGlobal().getOwnActions().stream().map(JoinPointMember::action))
+                .toList();
+        var baseMemberSignatures = baseMembers.stream()
+                .map(JoinPointMember::signature)
+                .collect(Collectors.toSet());
+        // The class generated from the base specification declares these wrappers as final
+        var finalWrapperSignatures = baseMembers.stream()
+                .map(member -> new WrapperSignature(member.wrapperName(), member.parameters().size()))
+                .collect(Collectors.toSet());
 
         var mergedModel = SpecModelMerger.merge(baseModel, weaverModel);
 
@@ -55,8 +50,8 @@ public final class SpecResolver {
                 request.nodeType(),
                 true,
                 true,
-                Set.copyOf(baseMemberSignatures),
-                finalWrappers.inheritedFinalWrapperSignatures(),
+                baseMemberSignatures,
+                finalWrapperSignatures,
                 request.projectRoot().orElse(null));
 
         return new GenerationBuildContext(

@@ -24,7 +24,7 @@ public abstract class AStmt<Self extends AStmt<Self>> extends ThisTypeNode<Self>
         super(node, weaver);
     }
 
-    public abstract Self moveAfterImpl(Self target);
+    public abstract Self moveAfterImpl(AJoinpoint<?> target);
 
     /**
      * @deprecated Use {@link #moveAfterImpl} instead, the direct variant of this method pair.
@@ -35,7 +35,7 @@ public abstract class AStmt<Self extends AStmt<Self>> extends ThisTypeNode<Self>
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.BEGIN, this, "moveAfter", Optional.empty(), target);
             }
-            Self result = this.moveAfterImpl((Self) target);
+            Self result = this.moveAfterImpl((AJoinpoint<?>) target);
             if(getWeaverEngine().hasListeners()) {
                 getWeaverEngine().getEventTrigger().triggerAction(Stage.END, this, "moveAfter", Optional.ofNullable(result), target);
             }
